@@ -23,7 +23,7 @@ Power/program the board using one USB data cable to its underside-labeled **COM*
 
 ## Arduino setup
 
-1. Install Arduino IDE 2 and esp32 by Espressif Systems, stable 3.x.
+1. Install Arduino IDE 2 and esp32 by Espressif Systems, version 3.3.13 (the CI-pinned 3.x release).
 2. Install ArduinoJson 7, Adafruit GFX Library, Adafruit ST7735 and ST7789 Library; accept dependencies.
 3. Copy secrets.example.h to secrets.h in this folder. Set Wi-Fi details, actual HTTPS SERVER_URL (no trailing slash), read-only device key, and verified root certificate PEM. Never commit secrets.h.
 4. Select ESP32S3 Dev Module, 16MB flash if N16R8 is confirmed, PSRAM disabled (not needed), and the COM port. Serial Monitor is 115200. Leave USB CDC disabled when using the USB-to-serial COM path.

@@ -41,7 +41,7 @@ jobs:
       - uses: arduino/setup-arduino-cli@v2
       - run: |
           bash scripts/ci-check.sh arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
-          bash scripts/ci-check.sh arduino-cli core install esp32:esp32 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          bash scripts/ci-check.sh arduino-cli core install esp32:esp32@3.3.13 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
           bash scripts/ci-check.sh arduino-cli lib install ArduinoJson "Adafruit NeoPixel" "Adafruit GFX Library" "Adafruit ST7735 and ST7789 Library"
           cp firmware/CloudTotem/secrets.example.h firmware/CloudTotem/secrets.h
           bash scripts/ci-check.sh arduino-cli compile --fqbn esp32:esp32:esp32s3 firmware/CloudTotem

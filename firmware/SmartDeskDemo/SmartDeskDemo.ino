@@ -45,4 +45,20 @@ void handleAction(){updateTimer();String a=server.arg("action"),v=server.arg("va
  else {server.send(400,"text/plain","Invalid action");return;}
  sendState();}
 void setup(){Serial.begin(115200);pixel.begin();pixel.clear();pixel.show();if(LED_TEST_ONLY)return;WiFi.mode(WIFI_AP);WiFi.softAP(AP_NAME,AP_PASSWORD);Serial.print("Open http://");Serial.println(WiFi.softAPIP());server.on("/",HTTP_GET,[]{server.send_P(200,"text/html; charset=utf-8",WEB_PAGE);});server.on("/api/state",HTTP_GET,sendState);server.on("/api/action",HTTP_POST,handleAction);server.onNotFound([]{server.send(404,"text/plain","Not found");});server.begin();updateLed();}
-void loop(){if(LED_TEST_ONLY){uint8_t phase=(millis()/1200)%3;pixel.setPixelColor(0,phase==0?pixel.Color(50,0,0):phase==1?pixel.Color(0,50,0):pixel.Color(0,0,50));pixel.show();delay(20);return;}server.handleClient();updateTimer();static uint32_t last=0;if(millis()-last>100){updateLed();last=millis();}delay(2);}
+void loop() {
+  if (LED_TEST_ONLY) {
+    uint8_t phase = (millis() / 1200) % 3;
+    pixel.setPixelColor(0, phase == 0 ? pixel.Color(50, 0, 0) : phase == 1 ? pixel.Color(0, 50, 0) : pixel.Color(0, 0, 50));
+    pixel.show();
+    delay(20);
+    return;
+  }
+  server.handleClient();
+  updateTimer();
+  static uint32_t last = 0;
+  if (millis() - last > 100) {
+    updateLed();
+    last = millis();
+  }
+  delay(2);
+}
