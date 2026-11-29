@@ -2,6 +2,8 @@
 
 A shared Node.js server, website, native Flutter Android app, and ESP32-S3 display client. One server owns status, custom messages, and timer state. All clients use its authenticated JSON API. This version follows the server-centered proposal; it preserves the original standalone prototype separately.
 
+**Deployed controller:** https://136.114.219.25.sslip.io — see [access instructions](docs/ACCESS.md) for the private project key, Android artifact and device setup.
+
 ## Run the shared server locally
 
 Install Node **22.13+** (tested with Node 24). In the repository folder:
