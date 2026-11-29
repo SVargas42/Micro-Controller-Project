@@ -10,6 +10,8 @@ Choose a DNS name, point its A record at the VM, and confirm resolution. Set the
 
 ## Install code and service
 
+For a clean Debian VM, `deploy/install-vm.sh` automates the steps below, installs Node 24 from nodejs.org with a SHA256 check, generates separate private keys, and sets up systemd/Caddy. Review it, clone/download the repository, then run `sudo bash deploy/install-vm.sh YOUR_DNS_HOSTNAME`. It refuses to replace an existing /opt/smart-desk directory. This script does not configure GCP firewall rules or Microsoft Entra. If you do not own a domain, an IP-encoded hostname such as `136.114.219.25.sslip.io` is an optional prototype DNS address; verify resolution and certificate issuance. Its availability and the VM IP can change. Do not use it as a permanent domain without considering those dependencies.
+
 These commands assume a clean `/opt/smart-desk` destination and Node installed at `/usr/bin/node`. Inspect existing files/services first; do not overwrite an existing deployment without backing up its .env and data directory.
 
 ```sh
