@@ -1,87 +1,63 @@
-# Smart Desk / On-Air
+# Smart Desk Totem
 
-This package has two separate demo modes using the same phone interface:
+A shared Node.js server, website, native Flutter Android app, and ESP32-S3 display client. One server owns status, custom messages, and timer state. All clients use its authenticated JSON API. This version follows the server-centered proposal; it preserves the original standalone prototype separately.
 
-1. **Laptop simulator:** runs without hardware. Any browsers connected to that laptop share status, messages and timer state. It does NOT control the physical board.
-2. **ESP32 standalone:** the board creates its own Wi-Fi network and serves the interface. The phone controls the actual RGB LED. No laptop server, internet, external display, or router is required after flashing.
+## Run the shared server locally
 
-State is in memory and resets when the server or board restarts. The screen on the webpage is a preview; there is no physical text display yet. Selecting a status does not automatically stop a running timer. Timer completion sets status to Free. The board has no external demo buttons yet; BOOT/RST retain their programming/reset roles.
-
-## Get the project
-
-Download this repository on a **laptop**, using GitHub's **Code > Download ZIP**, then extract it. Alternatively:
+Install Node **22.13+** (tested with Node 24). In the repository folder:
 
 ```sh
-git clone https://github.com/SVargas42/Micro-Controller-Project.git
-cd Micro-Controller-Project
+npm ci
 ```
 
-The phone only needs a browser; do not download or install the source code on it. Follow either setup below. No GCP server or other cloud hosting is required. To get later changes in a cloned copy, run `git pull` after saving your local work.
+Copy `.env.example` to `.env` (Windows: `Copy-Item .env.example .env`; Linux/macOS: `cp .env.example .env`). Start with defaults, then:
 
-## A. Laptop simulator — no board required
+```sh
+npm start
+```
 
-1. Install **Node.js LTS, version 20 or newer**, from https://nodejs.org . No npm packages are needed.
-2. On Windows, double-click `START-DEMO.cmd`. On macOS/Linux, open a terminal in the extracted folder and run `node server.mjs`.
-3. On that computer open **http://localhost:8080**.
-4. For a phone demonstration, connect the phone and computer to the same private Wi-Fi. Open the **Phone on same Wi-Fi** address printed by the server, such as `http://192.168.1.20:8080`. Do not type localhost on the phone.
-5. If Windows asks about firewall access, allow Node on your private network. Guest/campus networks may isolate devices; use the ESP32 standalone mode below instead. Do not forward router ports.
-6. Open the page on both the laptop and phone. Change statuses on the phone and watch the laptop preview update. Use Ctrl+C in the server window to stop it.
+Open **http://localhost:8080** and enter the key from `data/api-key`, or the API_KEY you set in .env. The server generates this private file if no API_KEY was configured. Do not commit/share it publicly. The Windows launcher `START-DEMO.cmd` also starts this shared server, but run npm ci first.
 
-This version intentionally displays “Browser simulator — no hardware connected.” Nothing is installed on the phone. Use its browser; no Play Store app or Bluetooth pairing is needed. The layout is designed for small Android screens, but has not been tested on the physical BLU G50 Plus.
+For a phone/laptop on your LAN, set `HOST=0.0.0.0` and `PUBLIC_URL=http://YOUR_LAPTOP_WIFI_IP:8080` in .env, restart, and use that URL. Allow Node on your private network if prompted. QR codes use PUBLIC_URL, so localhost QR codes cannot connect other devices. HTTP is for controlled local testing only; use HTTPS when hosted. Do not expose port 8080 publicly.
 
-## B. ESP32 standalone demo — physical RGB LED
+## What is implemented
 
-### Install tools on the teammate's computer
+- Persistent SQLite state in `data/desk.sqlite`; state survives server restarts.
+- Website: dynamic status selection, add/delete custom statuses, messages, synchronized timer controls, device connection indicator, QR access link, optional Microsoft sign-in/presence sync.
+- Server: authenticated API, separate optional read-only device key, validation, deadline timers, shared state, heartbeat tracking, QR generation, MSAL-based delegated Microsoft Graph integration.
+- Flutter app source: native controls and status management, secure key storage, camera QR scanning, shared API polling, Teams sync controls after website sign-in.
+- Cloud ESP32 firmware source: ST7789 graphics, two-second authenticated HTTPS polling, offline indication, local countdown, and optional one-time completion tone. No external buttons are used in the current architecture.
+- Deployment templates: Caddy HTTPS reverse proxy and systemd service for the GCP VM.
+- Tests: server API, persistence, timer state transitions, auth, QR, mocked Graph mapping and OAuth state/replay. GitHub Actions also builds an Android APK and compiles both Arduino sketches with example configuration.
 
-1. Install **Arduino IDE 2**: https://www.arduino.cc/en/software/
-2. In Arduino IDE Preferences, add this Additional Boards Manager URL:
-   `https://espressif.github.io/arduino-esp32/package_esp32_index.json`
-3. In Boards Manager install **esp32 by Espressif Systems**, a stable **3.x** release.
-4. In Library Manager install **ArduinoJson by Benoit Blanchon (7.x)** and **Adafruit NeoPixel by Adafruit**. Accept any library dependencies.
-5. Open `firmware/SmartDeskDemo/SmartDeskDemo.ino`. Keep `web_page.h` in the same folder; it is already generated and included.
+## Setup by component
 
-### Board settings and upload
+| Component | Instructions |
+|---|---|
+| Server and GCP hosting | [Deployment](docs/DEPLOYMENT.md) |
+| API shared by all clients | [API contract](docs/API.md) |
+| Teams app registration and consent | [Teams setup](docs/TEAMS.md) |
+| Android Flutter app build/install | [Mobile setup](mobile/README.md) |
+| Cloud-connected physical screen | [Cloud hardware setup](firmware/CloudTotem/README.md) |
+| Original standalone Wi-Fi/LED demo | [Preserved original guide](legacy-web/STANDALONE-SETUP.md) |
 
-The photo shows a generic ESP32-S3 board and an apparent N16R8 module, but does not establish its exact manufacturer or RGB wiring.
+## Microsoft Teams
 
-- Board: **ESP32S3 Dev Module**.
-- Flash size: **16MB**, based on the apparent N16R8 marking; verify the printed marking if uploads report a mismatch.
-- Leave PSRAM **Disabled** for this demo; it is not required.
-- Use default partition settings; the demo is small.
-- Serial Monitor speed: **115200**.
-- Connect one USB data cable to the port marked **COM** on the board's underside. Select the port that appears in Arduino IDE. This is the USB-to-serial path; leave USB CDC On Boot disabled when using it.
-- If COM is not detected, confirm the cable supports data, try another USB port, and check Device Manager. Identify the USB bridge before installing a matching driver from its manufacturer. Do not install random driver bundles.
-- If uploading fails: hold BOOT, tap RST, release BOOT, then upload again. Tap RST after upload if needed.
+Connect Teams is unavailable until an administrator configures the Entra tenant/client ID, server-side secret, and exact redirect URI. A school/work account then signs in and grants delegated Presence.Read permission. School policy may require IT approval. No Microsoft passwords or client secrets belong in the phone app or firmware. The integration reads presence; it does not write your Teams status.
 
-### Verify the onboard RGB LED first
+Manual choices and timers take priority. Select Use Teams status to return to automation. Tokens are held only in memory, so reconnect Teams after server restart. One Microsoft account drives this one shared desk.
 
-1. In the sketch set `LED_TEST_ONLY` to `true`. Leave `RGB_PIN` at **48** for the first test.
-2. Upload. The RGB LED should cycle red, green, and blue about once per second.
-3. If it stays dark, try **38** for `RGB_PIN` and upload again. These are candidate pins for common S3 layouts, not a confirmed pinout for this board. If neither works, inspect the board/vendor schematic rather than trying arbitrary pins. Firmware can still demonstrate phone controls and Serial output, but do not claim the LED is verified.
-4. If the colors are swapped, adjust `NEO_GRB` to the pixel's documented order.
-5. Once working, keep the verified pin and set `LED_TEST_ONLY` back to **false**. Upload again.
+## Original prototype
 
-### Connect the BLU phone
+`firmware/SmartDeskDemo/` still hosts its own SmartDesk-Demo Wi-Fi/webpage and drives the RGB LED. `node legacy-server.mjs` runs its independent browser simulator. Neither synchronizes with the new shared server. `node prepare-firmware.mjs` embeds files from `legacy-web/` into that original sketch only; it does not overwrite the cloud controller.
 
-1. Power the ESP32 from its USB connection. The RGB should be green.
-2. In the phone's Wi-Fi settings join **SmartDesk-Demo**, password **DeskDemo2026**.
-3. Android may warn that this network has no internet. Choose to **stay connected/use this network anyway**. Temporarily turn off mobile data or automatic switching to mobile data if the browser leaves this Wi-Fi network.
-4. In the browser's address bar type **http://192.168.4.1** including `http://`. The Serial Monitor also prints the board address.
-5. Tap Free: green. In a meeting: red. Deep focus: blue. Start the ten-second timer: blue during focus, green at completion.
-6. Open the same address from a second device on SmartDesk-Demo to show synchronized control and preview. The LED and timer continue without the phone page open.
+## Checks and current verification limits
 
-This is a local classroom demo. Anyone with the demo Wi-Fi password can control it. Change the password in the sketch if needed. There is no internet access through the board, automatic meeting detection, scheduled dimming, authentication screen, or cloud sync in this version.
+```sh
+npm test
+npm audit
+```
 
-## Development and validation
+Server tests run locally; Graph calls are mocked in tests, not a claim of live Microsoft consent. Flutter and Arduino builds require their SDKs or the included GitHub Actions workflows. Physical device/BLU phone validation and actual VM deployment must be verified separately. No cloud deployment or Teams account connection is implied by running the local project.
 
-- `npm test`: HTTP integration checks for status sync, message transport, timer pause/resume/completion, invalid duration, and static-path protection.
-- `node --check server.mjs` and `node --check web/app.js`: JavaScript syntax checks.
-- `node prepare-firmware.mjs`: regenerate the embedded page after editing files in `web/`. Arduino compilation does not do this automatically.
-- `npm start`: simulator on port 8080. Set `PORT` in the shell to override it.
-- `firmware/SmartDeskDemo/web_page.h`: generated self-contained interface with no internet font/CDN dependencies.
-
-The simulator and board expose GET `/api/state` and POST `/api/action` with URL-encoded form bodies. Actions: status(value=free/meeting/focus), message(value=text), start(seconds=1..7200), pause, resume, reset. The page polls every 500 ms. The board owns its timer using millis(); the simulator uses its own clock. These modes do not synchronize with each other.
-
-The physical display and future external buttons can reuse this state. Keep the antenna end clear of metal and wiring in the future printed case. Hardware wiring, LED pin, firmware compilation/upload, and BLU phone operation still require verification on the teammate's equipment.
-
-References: Espressif Wi-Fi AP API https://docs.espressif.com/projects/arduino-esp32/en/latest/api/wifi.html ; ArduinoJson https://arduinojson.org/v7/ ; NeoPixel library https://github.com/adafruit/Adafruit_NeoPixel .
+Never commit .env, data/, secrets.h, credentials, or private account information. Keep `package-lock.json` committed so teammates and the VM install the same server dependencies.

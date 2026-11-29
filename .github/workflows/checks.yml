@@ -1,0 +1,48 @@
+name: Project checks
+on: [push, pull_request]
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: node mobile/bootstrap.mjs
+      - run: dart format lib
+        working-directory: mobile
+      - run: flutter analyze lib
+        working-directory: mobile
+      - run: flutter build apk --release
+        working-directory: mobile
+      - uses: actions/upload-artifact@v4
+        with:
+          name: smart-desk-android
+          path: mobile/build/app/outputs/flutter-apk/app-release.apk
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - run: |
+          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core install esp32:esp32 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli lib install ArduinoJson "Adafruit NeoPixel" "Adafruit GFX Library" "Adafruit ST7735 and ST7789 Library"
+          cp firmware/CloudTotem/secrets.example.h firmware/CloudTotem/secrets.h
+          arduino-cli compile --fqbn esp32:esp32:esp32s3 firmware/CloudTotem
+          arduino-cli compile --fqbn esp32:esp32:esp32s3 firmware/SmartDeskDemo

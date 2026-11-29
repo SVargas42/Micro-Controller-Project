@@ -1,0 +1,5 @@
+# Replace desk.example.org with your actual DNS name pointing to 136.114.219.25.
+desk.example.org {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:8080
+}

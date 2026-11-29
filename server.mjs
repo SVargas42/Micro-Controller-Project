@@ -1,27 +1,56 @@
+import 'dotenv/config';
+import express from 'express';
 import http from 'node:http';
-import {readFile} from 'node:fs/promises';
+import {mkdirSync,readFileSync,writeFileSync,existsSync} from 'node:fs';
+import {resolve,dirname} from 'node:path';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {randomBytes,timingSafeEqual} from 'node:crypto';
 import {networkInterfaces} from 'node:os';
-import {pathToFileURL} from 'node:url';
-export function createDemo(){
- let state={status:'free',message:'Ready when you are.',duration:1500,remaining:1500,running:false},deadline=0;
- function snapshot(){if(state.running){state.remaining=Math.max(0,Math.ceil((deadline-Date.now())/1000));if(!state.remaining){state.running=false;state.status='free';}}return {...state,device:'Browser simulator — no hardware connected'};}
- return http.createServer(async(req,res)=>{try{
-  const url=new URL(req.url,'http://localhost');
-  if(url.pathname==='/api/state'&&req.method==='GET'){res.setHeader('Content-Type','application/json');res.setHeader('Cache-Control','no-store');return res.end(JSON.stringify(snapshot()));}
-  if(url.pathname==='/api/action'&&req.method==='POST'){
-   let body='';for await(const chunk of req){body+=chunk;if(body.length>2048){res.writeHead(413);return res.end('Too large');}}
-   const p=new URLSearchParams(body),action=p.get('action');snapshot();
-   if(action==='status'&&['free','meeting','focus'].includes(p.get('value')))state.status=p.get('value');
-   else if(action==='message')state.message=Array.from(p.get('value')||'').slice(0,80).join('');
-   else if(action==='start'){const seconds=Number(p.get('seconds'));if(!Number.isInteger(seconds)||seconds<1||seconds>7200){res.writeHead(400);return res.end('Invalid duration');}state.duration=state.remaining=seconds;state.running=true;state.status='focus';deadline=Date.now()+seconds*1000;}
-   else if(action==='pause'){state.running=false;}
-   else if(action==='resume'){if(state.remaining>0){state.running=true;state.status='focus';deadline=Date.now()+state.remaining*1000;}}
-   else if(action==='reset'){state.running=false;state.remaining=state.duration;}
-   else {res.writeHead(400);return res.end('Invalid action');}
-   res.setHeader('Content-Type','application/json');return res.end(JSON.stringify(snapshot()));
-  }
-  if(req.method==='GET'&&['/','/app.js','/style.css'].includes(url.pathname)){const name=url.pathname==='/'?'index.html':url.pathname.slice(1);res.setHeader('Content-Type',name.endsWith('.html')?'text/html; charset=utf-8':name.endsWith('.js')?'text/javascript; charset=utf-8':'text/css; charset=utf-8');return res.end(await readFile(new URL('./web/'+name,import.meta.url)));}
-  res.writeHead(404);res.end('Not found');
- }catch(error){res.writeHead(500);res.end('Server error');console.error(error);}});
+import QRCode from 'qrcode';
+import {Store} from './lib/store.mjs';
+import {Teams} from './lib/teams.mjs';
+const root=dirname(fileURLToPath(import.meta.url));
+const equal=(a,b)=>typeof a==='string'&&Buffer.byteLength(a)===Buffer.byteLength(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
+export function createDesk(options={}){
+ const apiKey=options.apiKey||process.env.API_KEY;if(!apiKey)throw Error('API key is required');
+ const publicUrl=new URL(options.publicUrl||process.env.PUBLIC_URL||'http://localhost:8080');
+ if(!['http:','https:'].includes(publicUrl.protocol)||publicUrl.username||publicUrl.password||publicUrl.search||publicUrl.hash||publicUrl.pathname!=='/')throw Error('PUBLIC_URL must be a plain HTTP(S) origin');
+ const store=new Store(options.dbPath||':memory:',options.now);
+ const cfg=options.msConfig||{tenant:process.env.MS_TENANT_ID,clientId:process.env.MS_CLIENT_ID,secret:process.env.MS_CLIENT_SECRET,redirect:process.env.MS_REDIRECT_URI||`${publicUrl.origin}/auth/microsoft/callback`};
+ if(cfg.clientId&&new URL(cfg.redirect).origin!==publicUrl.origin)throw Error('Microsoft redirect origin must match PUBLIC_URL');
+ const teams=new Teams(cfg,store,options.teamsOptions);let lastSeen=0;
+ const app=express();app.disable('x-powered-by');
+ app.use((req,res,next)=>{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");res.setHeader('Cache-Control','no-store');next();});
+ app.use(express.json({limit:'4kb'}));const tries=new Map();
+ function auth(req,res,next){const token=(req.headers.authorization||'').replace(/^Bearer /,'');if(equal(token,apiKey)){req.role='control';return next();}const deviceKey=options.deviceKey||process.env.DEVICE_KEY;if(deviceKey&&equal(token,deviceKey)){req.role='device';return next();}const ip=req.socket.remoteAddress,now=Date.now();let record=tries.get(ip);if(!record||now-record.at>60000){record={at:now,count:0};tries.set(ip,record);}record.count++;if(tries.size>1000)for(const [k,v]of tries)if(now-v.at>60000)tries.delete(k);res.status(record.count>30?429:401).json({error:'Access key required or incorrect'});}
+ const control=(req,res,next)=>req.role==='control'?next():res.status(403).json({error:'Read-only device key'});
+ function snapshot(){return store.snapshot(teams.summary(),{connected:lastSeen>0&&Date.now()-lastSeen<10000,lastSeenAt:lastSeen||null});}
+ app.get('/api/health',(req,res)=>res.json({ok:true,version:'2.0.0'}));
+ app.get('/api/config',(req,res)=>res.json({publicUrl:publicUrl.origin,teamsConfigured:teams.info.configured}));
+ app.get('/auth/microsoft/callback',async(req,res)=>{try{const cookie=(req.headers.cookie||'').split('; ').find(v=>v.startsWith('desk_oauth='))?.slice(11);await teams.finish(req.query.state,req.query.code,cookie);res.clearCookie('desk_oauth',{path:'/auth/microsoft',sameSite:'lax',httpOnly:true,secure:publicUrl.protocol==='https:'});res.redirect('/?teams=connected');}catch{res.status(400).type('text').send('Microsoft sign-in failed or expired. Return to the controller and reconnect. Check Entra redirect URI and consent.');}});
+ app.use('/api',auth);
+ app.get('/api/state',(req,res)=>res.json(snapshot()));
+ app.get('/api/statuses',(req,res)=>res.json(store.data.statuses));
+ app.put('/api/state/status',control,(req,res)=>{store.status(req.body.statusId);res.json(snapshot());});
+ app.put('/api/state/message',control,(req,res)=>{store.message(req.body.message);res.json(snapshot());});
+ app.post('/api/statuses',control,(req,res)=>res.status(201).json(store.add(req.body.label,req.body.color)));
+ app.delete('/api/statuses/:id',control,(req,res)=>{store.remove(req.params.id);res.json(snapshot());});
+ app.post('/api/timer/:action',control,(req,res)=>{store.timer(req.params.action,req.body?.seconds??(typeof req.body?.minutes==='number'?req.body.minutes*60:undefined));res.json(snapshot());});
+ app.post('/api/device/heartbeat',(req,res)=>{lastSeen=Date.now();res.json({ok:true,serverTime:Date.now()/1000});});
+ app.get('/api/share',control,async(req,res,next)=>{try{res.json({url:publicUrl.origin,qr:await QRCode.toDataURL(publicUrl.origin,{width:256,margin:3,errorCorrectionLevel:'M'})});}catch(e){next(e);}});
+ app.post('/api/teams/connect',control,async(req,res,next)=>{try{const result=await teams.begin();res.cookie('desk_oauth',result.state,{httpOnly:true,sameSite:'lax',secure:publicUrl.protocol==='https:',path:'/auth/microsoft',maxAge:600000});res.json({url:result.url});}catch(e){next(e);}});
+ app.put('/api/teams/mode',control,(req,res)=>{teams.setEnabled(req.body.enabled);store.data.source=req.body.enabled?'teams':'manual';store.save();if(req.body.enabled)void teams.sync();res.json(snapshot());});
+ app.post('/api/teams/disconnect',control,async(req,res,next)=>{try{await teams.disconnect();store.data.source='manual';store.save();res.json(snapshot());}catch(e){next(e);}});
+ app.use('/api',(req,res)=>res.status(404).json({error:'Unknown API endpoint'}));
+ app.use(express.static(resolve(root,'web'),{index:'index.html'}));
+ app.use((err,req,res,next)=>{const code=err.status>=400&&err.status<600?err.status:500;res.status(code).json({error:code===500?'Server error':err.message});});
+ const tick=setInterval(()=>{store.settle();void teams.sync();},15000);tick.unref();
+ const server=http.createServer(app);server.on('close',()=>{clearInterval(tick);store.close();});return {server,store,teams};
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){const port=Number(process.env.PORT||8080);createDemo().listen(port,'0.0.0.0',()=>{console.log(`Smart Desk simulator: http://localhost:${port}`);for(const entries of Object.values(networkInterfaces()))for(const entry of entries||[])if(entry.family==='IPv4'&&!entry.internal)console.log(`Phone on same Wi-Fi: http://${entry.address}:${port}`);console.log('Simulator only. For the physical LED demo, follow README.md. Ctrl+C stops the server.');});}
+if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
+ const data=resolve(process.env.DATA_DIR||'data');mkdirSync(data,{recursive:true,mode:0o700});let key=process.env.API_KEY;
+ if(!key){const path=resolve(data,'api-key');if(!existsSync(path))writeFileSync(path,randomBytes(32).toString('hex'),{mode:0o600});key=readFileSync(path,'utf8').trim();}
+ const port=Number(process.env.PORT||8080),host=process.env.HOST||'127.0.0.1';const {server}=createDesk({apiKey:key,dbPath:resolve(data,'desk.sqlite')});
+ server.listen(port,host,()=>{console.log(`Smart Desk server: http://localhost:${port}`);console.log('Enter API_KEY from .env, or the generated key in data/api-key, in the controller.');console.log(`QR destination: ${process.env.PUBLIC_URL||'http://localhost:8080'} — set PUBLIC_URL to a phone-reachable URL before sharing.`);if(host==='0.0.0.0')for(const entries of Object.values(networkInterfaces()))for(const e of entries||[])if(e.family==='IPv4'&&!e.internal)console.log(`LAN candidate: http://${e.address}:${port}`);});
+ for(const sig of ['SIGINT','SIGTERM'])process.on(sig,()=>server.close(()=>process.exit(0)));
+}

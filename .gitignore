@@ -9,3 +9,9 @@ Thumbs.db
 .vscode/
 build/
 .pio/
+data/
+mobile/.dart_tool/
+mobile/.flutter-plugins-dependencies
+mobile/android/local.properties
+mobile/android/.gradle/
+firmware/CloudTotem/secrets.h
