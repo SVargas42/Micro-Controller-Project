@@ -23,7 +23,7 @@ The phone only needs a browser; do not download or install the source code on it
 ## A. Laptop simulator — no board required
 
 1. Install **Node.js LTS, version 20 or newer**, from https://nodejs.org . No npm packages are needed.
-2. On Windows, double-click `START-DEMO.cmd`. On macOS/Linux, open a terminal in the extracted folder and run `node server.mjs`.
+2. Open a terminal in the extracted repository folder and run `node legacy-server.mjs`. The root Windows launcher now starts the shared server instead.
 3. On that computer open **http://localhost:8080**.
 4. For a phone demonstration, connect the phone and computer to the same private Wi-Fi. Open the **Phone on same Wi-Fi** address printed by the server, such as `http://192.168.1.20:8080`. Do not type localhost on the phone.
 5. If Windows asks about firewall access, allow Node on your private network. Guest/campus networks may isolate devices; use the ESP32 standalone mode below instead. Do not forward router ports.
@@ -79,7 +79,7 @@ This is a local classroom demo. Anyone with the demo Wi-Fi password can control 
 - `npm test`: HTTP integration checks for status sync, message transport, timer pause/resume/completion, invalid duration, and static-path protection.
 - `node --check server.mjs` and `node --check web/app.js`: JavaScript syntax checks.
 - `node prepare-firmware.mjs`: regenerate the embedded page after editing files in `web/`. Arduino compilation does not do this automatically.
-- `npm start`: simulator on port 8080. Set `PORT` in the shell to override it.
+- `node legacy-server.mjs`: standalone simulator on port 8080. Set `PORT` in the shell to override it. `npm start` runs the new shared server instead.
 - `firmware/SmartDeskDemo/web_page.h`: generated self-contained interface with no internet font/CDN dependencies.
 
 The simulator and board expose GET `/api/state` and POST `/api/action` with URL-encoded form bodies. Actions: status(value=free/meeting/focus or a custom status ID), add-status(value=name), delete-status(value=custom status ID), message(value=text), start(seconds=1..7200), pause, resume, reset. State includes a `customStatuses` array of `{id,label}` objects. Adding a status selects it immediately. The page polls every 500 ms. The board owns its timer using millis(); the simulator uses its own clock. These modes do not synchronize with each other.

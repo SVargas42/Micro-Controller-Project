@@ -9,7 +9,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 void main() { WidgetsFlutterBinding.ensureInitialized(); runApp(const DeskApp()); }
 class DeskApp extends StatelessWidget {
  const DeskApp({super.key});
- @override Widget build(BuildContext context) => MaterialApp(title:'Smart Desk',debugShowCheckedModeBanner:false,builder:(context,child)=>MaterialUiCompatibilityBridge(child:child!),theme:ThemeData(brightness:Brightness.dark,colorSchemeSeed:const Color(0xFFB7F66B),useMaterial3:true),home:const ControllerPage());
+ @override Widget build(BuildContext context) => MaterialApp(title:'Smart Desk',debugShowCheckedModeBanner:false,theme:ThemeData(brightness:Brightness.dark,colorSchemeSeed:const Color(0xFFB7F66B),useMaterial3:true),home:const ControllerPage());
 }
 class ControllerPage extends StatefulWidget {
  const ControllerPage({super.key});
