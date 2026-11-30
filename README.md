@@ -64,3 +64,6 @@ npm audit
 Server tests run locally; Graph calls are mocked in tests, not a claim of live Microsoft consent. Flutter and Arduino builds require their SDKs or the included GitHub Actions workflows. Physical device/BLU phone validation and actual VM deployment must be verified separately. No cloud deployment or Teams account connection is implied by running the local project.
 
 Never commit .env, data/, secrets.h, credentials, or private account information. Keep `package-lock.json` committed so teammates and the VM install the same server dependencies.
+
+## Calendar alternative
+Published Outlook ICS feeds can drive scheduled Busy/Free status without Entra. Connect the link privately in the website; see [calendar setup and behavior](docs/CALENDAR.md). Existing Android and ESP32 clients display the shared result. This reflects scheduled availability, not live Teams presence.

@@ -9,6 +9,7 @@ import {networkInterfaces} from 'node:os';
 import QRCode from 'qrcode';
 import {Store} from './lib/store.mjs';
 import {Teams} from './lib/teams.mjs';
+import {Calendar} from './lib/calendar.mjs';
 import {Login,compare} from './lib/auth.mjs';
 const root=dirname(fileURLToPath(import.meta.url));
 const equal=(a,b)=>typeof a==='string'&&Buffer.byteLength(a)===Buffer.byteLength(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
@@ -20,6 +21,7 @@ export function createDesk(options={}){
  const cfg=options.msConfig||{tenant:process.env.MS_TENANT_ID,clientId:process.env.MS_CLIENT_ID,secret:process.env.MS_CLIENT_SECRET,redirect:process.env.MS_REDIRECT_URI||`${publicUrl.origin}/auth/microsoft/callback`};
  if(cfg.clientId&&new URL(cfg.redirect).origin!==publicUrl.origin)throw Error('Microsoft redirect origin must match PUBLIC_URL');
  const teams=new Teams(cfg,store,options.teamsOptions);const login=new Login(store.db,{now:options.authNow});let lastSeen=0;
+ const calendar=new Calendar(store,options.calendarOptions);
  const cookieName=publicUrl.protocol==='https:'?'__Host-desk_session':'desk_session';
  const cookieOptions={httpOnly:true,secure:publicUrl.protocol==='https:',sameSite:'lax',path:'/'};
  const cookieToken=req=>(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith(cookieName+'='))?.slice(cookieName.length+1);
@@ -30,8 +32,8 @@ export function createDesk(options={}){
  app.use(express.json({limit:'4kb'}));const tries=new Map();
  function auth(req,res,next){const token=bearer(req),browserToken=cookieToken(req),session=login.find(token||browserToken);if(session){req.role='control';req.session=session;req.sessionToken=token||browserToken;if(!token&&!['GET','HEAD'].includes(req.method)){if(req.headers.origin&&req.headers.origin!==publicUrl.origin)return res.status(403).json({error:'Invalid request origin'});if(!compare(req.headers['x-csrf-token'],session.csrf))return res.status(403).json({error:'Session check failed. Reload the page.'});}return next();}const deviceKey=options.deviceKey||process.env.DEVICE_KEY;if(token&&((deviceKey&&equal(token,deviceKey))||equal(token,apiKey))){req.role='device';return next();}const ip=req.socket.remoteAddress,now=Date.now();let record=tries.get(ip);if(!record||now-record.at>60000){record={at:now,count:0};tries.set(ip,record);}record.count++;if(tries.size>1000)for(const [k,v]of tries)if(now-v.at>60000)tries.delete(k);res.status(record.count>30?429:401).json({error:'Please sign in to continue.'});}
  const control=(req,res,next)=>req.role==='control'?next():res.status(403).json({error:'Read-only device key'});
- function snapshot(){return store.snapshot(teams.summary(),{connected:lastSeen>0&&Date.now()-lastSeen<10000,lastSeenAt:lastSeen||null});}
- app.get('/api/health',(req,res)=>res.json({ok:true,version:'2.1.0'}));
+ function snapshot(){return {...store.snapshot(teams.summary(),{connected:lastSeen>0&&Date.now()-lastSeen<10000,lastSeenAt:lastSeen||null}),calendar:calendar.summary()};}
+ app.get('/api/health',(req,res)=>res.json({ok:true,version:'2.2.0'}));
  app.get('/api/config',(req,res)=>res.json({publicUrl:publicUrl.origin,teamsConfigured:teams.info.configured}));
  app.get('/api/auth/status',(req,res)=>res.json({setupRequired:!login.configured()}));
  function sendSession(req,res){const session=login.issue(req.body.remember!==false),native=req.headers['x-desk-client']==='mobile';if(!native)res.cookie(cookieName,session.token,{...cookieOptions,...(req.body.remember!==false?{maxAge:session.expires-Date.now()}: {})});res.json({username:login.find(session.token).username,csrf:session.csrf,expires:session.expires,...(native?{token:session.token}:{})});}
@@ -50,14 +52,18 @@ export function createDesk(options={}){
  app.post('/api/timer/:action',control,(req,res)=>{store.timer(req.params.action,req.body?.seconds??(typeof req.body?.minutes==='number'?req.body.minutes*60:undefined));res.json(snapshot());});
  app.post('/api/device/heartbeat',(req,res)=>{lastSeen=Date.now();res.json({ok:true,serverTime:Date.now()/1000});});
  app.get('/api/share',control,async(req,res,next)=>{try{res.json({url:publicUrl.origin,qr:await QRCode.toDataURL(publicUrl.origin,{width:256,margin:3,errorCorrectionLevel:'M'})});}catch(e){next(e);}});
+ app.put('/api/calendar',control,(req,res)=>{calendar.configure(req.body?.url);if(store.data.source==='calendar'){store.data.source='manual';store.save();}res.json(calendar.summary());});
+ app.put('/api/calendar/mode',control,async(req,res,next)=>{try{calendar.setEnabled(req.body?.enabled);store.data.source=req.body.enabled?'calendar':'manual';store.save();if(req.body.enabled){teams.setEnabled(false);await calendar.sync();}res.json(snapshot());}catch(e){next(e);}});
+ app.post('/api/calendar/refresh',control,async(req,res)=>{await calendar.sync(true);res.json(snapshot());});
+ app.delete('/api/calendar',control,(req,res)=>{calendar.disconnect();if(store.data.source==='calendar'){store.data.source='manual';store.save();}res.json(snapshot());});
  app.post('/api/teams/connect',control,async(req,res,next)=>{try{const result=await teams.begin();res.cookie('desk_oauth',result.state,{httpOnly:true,sameSite:'lax',secure:publicUrl.protocol==='https:',path:'/auth/microsoft',maxAge:600000});res.json({url:result.url});}catch(e){next(e);}});
- app.put('/api/teams/mode',control,(req,res)=>{teams.setEnabled(req.body?.enabled);store.data.source=req.body.enabled?'teams':'manual';store.save();if(req.body.enabled)void teams.sync();res.json(snapshot());});
+ app.put('/api/teams/mode',control,(req,res)=>{teams.setEnabled(req.body?.enabled);store.data.source=req.body.enabled?'teams':'manual';store.save();if(req.body.enabled){calendar.setEnabled(false);void teams.sync();}res.json(snapshot());});
  app.post('/api/teams/disconnect',control,async(req,res,next)=>{try{await teams.disconnect();store.data.source='manual';store.save();res.json(snapshot());}catch(e){next(e);}});
  app.use('/api',(req,res)=>res.status(404).json({error:'Unknown API endpoint'}));
  app.use(express.static(resolve(root,'web'),{index:'index.html'}));
  app.use((err,req,res,next)=>{const code=err.status>=400&&err.status<600?err.status:500;res.status(code).json({error:code===500?'Server error':err.message});});
- const tick=setInterval(()=>{store.settle();void teams.sync();},15000);tick.unref();
- const server=http.createServer(app);server.on('close',()=>{clearInterval(tick);store.close();});return {server,store,teams,login};
+ const tick=setInterval(()=>{store.settle();void teams.sync();void calendar.sync();},15000);tick.unref();
+ const server=http.createServer(app);server.on('close',()=>{clearInterval(tick);store.close();});return {server,store,teams,login,calendar};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
  const data=resolve(process.env.DATA_DIR||'data');mkdirSync(data,{recursive:true,mode:0o700});let key=process.env.API_KEY;

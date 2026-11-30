@@ -40,3 +40,5 @@ The OAuth callback is /auth/microsoft/callback, protected by expiring one-use OA
 Timers persist a Unix deadline in seconds (may be fractional), not a continuously written countdown. Clients receive remaining and serverTime; phones can render countdowns between polls and ESP32 uses elapsed millis. The server settles completion on reads and on its background tick. timerSessionId identifies distinct timer starts, so the device can chime once for a session it observed running. Status source is manual or teams. Manual overrides require explicit re-enable to return to Teams automation.
 
 Errors: JSON {"error":"..."}; 400 invalid input, 401 invalid/expired session or wrong credentials, 403 forbidden operation/read-only key/CSRF failure, 404 unknown ID/route, 409 login already configured or Teams not linked, 413 oversized body, 429 repeated failed auth/sign-in attempts, 503 Teams not configured. Last write wins for this single-process project.
+
+Calendar configuration and status endpoints are documented in [CALENDAR.md](CALENDAR.md). Calendar settings require the shared project session; device keys remain read-only.

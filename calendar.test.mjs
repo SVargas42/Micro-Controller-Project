@@ -1,0 +1,48 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {Calendar,calendarUrl,parseCalendar} from './lib/calendar.mjs';
+import {Store} from './lib/store.mjs';
+import {createDesk} from './server.mjs';
+const url='https://outlook.office365.com/owa/calendar/private/calendar.ics';
+const now=Date.parse('2026-11-30T15:30:00Z');
+const event=(lines)=>'BEGIN:VEVENT\r\n'+lines.join('\r\n')+'\r\nEND:VEVENT';
+const feed=(...events)=>'BEGIN:VCALENDAR\r\nVERSION:2.0\r\n'+events.join('\r\n')+'\r\nEND:VCALENDAR\r\n';
+const meeting=event(['UID:one','DTSTART:20261130T150000Z','DTEND:20261130T160000Z','SUMMARY:Private meeting']);
+test('ICS respects recurring time zones, excluded dates, moved/cancelled instances, free and all-day events',async()=>{
+ const recurring=event(['UID:weekly','DTSTART;TZID=America/Chicago:20261123T090000','DTEND;TZID=America/Chicago:20261123T100000','RRULE:FREQ=WEEKLY;COUNT=5']);
+ assert.deepEqual(await parseCalendar(feed(recurring),now),[[Date.parse('2026-11-30T15:00:00Z'),Date.parse('2026-11-30T16:00:00Z')]]);
+ assert.deepEqual(await parseCalendar(feed(recurring.replace('RRULE:','EXDATE;TZID=America/Chicago:20261130T090000\r\nRRULE:')),now),[]);
+ const override=event(['UID:weekly','RECURRENCE-ID;TZID=America/Chicago:20261130T090000','DTSTART;TZID=America/Chicago:20261130T110000','DTEND;TZID=America/Chicago:20261130T120000']);
+ const moved=await parseCalendar(feed(recurring,override),now);assert.equal(moved.length,1);assert.equal(moved[0][0],Date.parse('2026-11-30T17:00:00Z'));
+ assert.deepEqual(await parseCalendar(feed(recurring,override.replace('DTSTART;','STATUS:CANCELLED\r\nDTSTART;')),now),[]);
+ for(const prop of ['STATUS:CANCELLED','TRANSP:TRANSPARENT','X-MICROSOFT-CDO-BUSYSTATUS:FREE'])assert.deepEqual(await parseCalendar(feed(meeting.replace('SUMMARY:',prop+'\r\nSUMMARY:')),now),[]);
+ assert.deepEqual(await parseCalendar(feed(event(['UID:day','DTSTART;VALUE=DATE:20261130','DTEND;VALUE=DATE:20261201'])),now),[]);
+ await assert.rejects(()=>parseCalendar('<html>sign in</html>',now));
+});
+test('calendar transitions, overrides, refresh failures, persistence and disconnect do not leak event data',async()=>{
+ let clock=now,fail=false,calls=0;const store=new Store();const options={now:()=>clock,fetchImpl:async()=>{calls++;if(fail)throw Error('secret URL');return new Response(feed(meeting));}};const c=new Calendar(store,options);
+ try{
+ c.configure(url);await c.sync();assert.equal(c.summary().busy,true);assert.equal(store.data.statusId,'free');
+ c.setEnabled(true);store.data.source='calendar';await c.sync();assert.equal(store.data.statusId,'busy');assert.equal(calls,1);
+ store.status('focus');await c.sync();assert.equal(store.data.statusId,'focus');
+ store.data.source='calendar';store.timer('start',60);store.data.source='calendar';await c.sync();assert.equal(store.data.statusId,'focus');
+ store.timer('stop');store.data.source='calendar';clock=Date.parse('2026-11-30T16:00:00Z');await c.sync();assert.equal(store.data.statusId,'free');
+ store.status('busy','calendar');fail=true;clock+=16*60000;await c.sync();assert.equal(c.summary().busy,null);assert.equal(store.data.statusId,'busy');assert.ok(c.summary().error);assert.ok(!JSON.stringify(c.summary()).includes('secret'));
+ const restored=new Calendar(store,options);assert.equal(restored.summary().configured,true);assert.equal(restored.summary().enabled,true);assert.equal(restored.summary().lastSyncAt,null);
+ c.disconnect();assert.equal(c.summary().configured,false);assert.ok(!store.db.prepare('SELECT value FROM documents WHERE id=?').get('calendar').value.includes(url));
+ }finally{store.close();}
+});
+test('calendar URLs reject internal hosts, redirects, and unsupported origins; API protects link and device role',async()=>{
+ for(const value of ['http://outlook.office365.com/a.ics','https://127.0.0.1/a.ics','https://metadata.google.internal/a.ics','https://outlook.office365.com.evil.test/a.ics','https://user:pass@outlook.office365.com/a.ics','https://outlook.office365.com/a.html'])assert.throws(()=>calendarUrl(value));
+ const d=createDesk({apiKey:'setup-test',deviceKey:'device-test',publicUrl:'https://desk.test',calendarOptions:{now:()=>now,fetchImpl:async(u,opts)=>{assert.equal(opts.redirect,'error');return new Response(feed(meeting));}}});
+ await d.login.setup('project','a private test passphrase');const token=d.login.issue(true).token;await new Promise(r=>d.server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+d.server.address().port;
+ const req=(path,method='GET',body,key=token)=>fetch(base+'/api'+path,{method,headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
+ try{
+ assert.equal((await req('/calendar','PUT',{url},'device-test')).status,403);
+ assert.equal((await req('/calendar','PUT',{url})).status,200);
+ const r=await req('/calendar/mode','PUT',{enabled:true});assert.equal(r.status,200);const s=await r.json();assert.equal(s.statusId,'busy');assert.equal(s.source,'calendar');assert.ok(!JSON.stringify(s).includes('private'));assert.ok(!JSON.stringify(s).includes('SUMMARY'));
+ const device=await(await req('/state','GET',undefined,'device-test')).json();assert.equal(device.calendar.busy,true);assert.ok(!JSON.stringify(device).includes(url));
+ await req('/state/status','PUT',{statusId:'free'});await d.calendar.sync();assert.equal(d.store.data.statusId,'free');
+ await req('/calendar','DELETE');assert.equal(d.store.data.source,'manual');assert.equal(d.calendar.summary().configured,false);
+ }finally{d.server.closeAllConnections();await new Promise(r=>d.server.close(r));}
+});

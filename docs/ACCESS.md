@@ -64,3 +64,6 @@ curl https://136.114.219.25.sslip.io/api/health
 The application is in `/opt/smart-desk`; state is in its private `data/desk.sqlite`; keys are in its private `.env`. Both services are enabled to start at boot. Node listens only on 127.0.0.1:8080 and Caddy terminates HTTPS. Public HTTPS, the page, authenticated state retrieval and QR address were checked after installation. Physical display/phone behavior and live Teams consent were not part of those server checks.
 
 If the shared password is forgotten, the VM administrator can deliberately reset only the project login and sessions using `scripts/reset-login.mjs --confirm` (see the script's instructions). This preserves totem state but signs out every client and requires completing setup again. There is no email-based password recovery or public account registration.
+
+## Calendar status without Entra
+See [CALENDAR.md](CALENDAR.md) to publish and connect an Outlook ICS subscription from the website. Manual status and timers override automation. Existing Android and ESP32 clients display the resulting shared status.
