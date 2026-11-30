@@ -32,8 +32,8 @@ export function createDesk(options={}){
  app.use(express.json({limit:'4kb'}));const tries=new Map();
  function auth(req,res,next){const token=bearer(req),browserToken=cookieToken(req),session=login.find(token||browserToken);if(session){req.role='control';req.session=session;req.sessionToken=token||browserToken;if(!token&&!['GET','HEAD'].includes(req.method)){if(req.headers.origin&&req.headers.origin!==publicUrl.origin)return res.status(403).json({error:'Invalid request origin'});if(!compare(req.headers['x-csrf-token'],session.csrf))return res.status(403).json({error:'Session check failed. Reload the page.'});}return next();}const deviceKey=options.deviceKey||process.env.DEVICE_KEY;if(token&&((deviceKey&&equal(token,deviceKey))||equal(token,apiKey))){req.role='device';return next();}const ip=req.socket.remoteAddress,now=Date.now();let record=tries.get(ip);if(!record||now-record.at>60000){record={at:now,count:0};tries.set(ip,record);}record.count++;if(tries.size>1000)for(const [k,v]of tries)if(now-v.at>60000)tries.delete(k);res.status(record.count>30?429:401).json({error:'Please sign in to continue.'});}
  const control=(req,res,next)=>req.role==='control'?next():res.status(403).json({error:'Read-only device key'});
- function snapshot(){return {...store.snapshot(teams.summary(),{connected:lastSeen>0&&Date.now()-lastSeen<10000,lastSeenAt:lastSeen||null}),calendar:calendar.summary()};}
- app.get('/api/health',(req,res)=>res.json({ok:true,version:'2.2.0'}));
+ function snapshot(){const state=store.snapshot(teams.summary(),{connected:lastSeen>0&&Date.now()-lastSeen<10000,lastSeenAt:lastSeen||null});return {...state,manualMessage:state.message,message:calendar.activeTitle()||state.message,calendar:calendar.summary()};}
+ app.get('/api/health',(req,res)=>res.json({ok:true,version:'2.2.1'}));
  app.get('/api/config',(req,res)=>res.json({publicUrl:publicUrl.origin,teamsConfigured:teams.info.configured}));
  app.get('/api/auth/status',(req,res)=>res.json({setupRequired:!login.configured()}));
  function sendSession(req,res){const session=login.issue(req.body.remember!==false),native=req.headers['x-desk-client']==='mobile';if(!native)res.cookie(cookieName,session.token,{...cookieOptions,...(req.body.remember!==false?{maxAge:session.expires-Date.now()}: {})});res.json({username:login.find(session.token).username,csrf:session.csrf,expires:session.expires,...(native?{token:session.token}:{})});}
@@ -62,7 +62,7 @@ export function createDesk(options={}){
  app.use('/api',(req,res)=>res.status(404).json({error:'Unknown API endpoint'}));
  app.use(express.static(resolve(root,'web'),{index:'index.html'}));
  app.use((err,req,res,next)=>{const code=err.status>=400&&err.status<600?err.status:500;res.status(code).json({error:code===500?'Server error':err.message});});
- const tick=setInterval(()=>{store.settle();void teams.sync();void calendar.sync();},15000);tick.unref();
+ const tick=setInterval(()=>{store.settle();void teams.sync();void calendar.sync();},options.tickMs??15000);tick.unref();
  const server=http.createServer(app);server.on('close',()=>{clearInterval(tick);store.close();});return {server,store,teams,login,calendar};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){

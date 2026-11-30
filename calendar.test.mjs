@@ -10,7 +10,7 @@ const feed=(...events)=>'BEGIN:VCALENDAR\r\nVERSION:2.0\r\n'+events.join('\r\n')
 const meeting=event(['UID:one','DTSTART:20261130T150000Z','DTEND:20261130T160000Z','SUMMARY:Private meeting']);
 test('ICS respects recurring time zones, excluded dates, moved/cancelled instances, free and all-day events',async()=>{
  const recurring=event(['UID:weekly','DTSTART;TZID=America/Chicago:20261123T090000','DTEND;TZID=America/Chicago:20261123T100000','RRULE:FREQ=WEEKLY;COUNT=5']);
- assert.deepEqual(await parseCalendar(feed(recurring),now),[[Date.parse('2026-11-30T15:00:00Z'),Date.parse('2026-11-30T16:00:00Z')]]);
+ assert.deepEqual(await parseCalendar(feed(recurring),now),[[Date.parse('2026-11-30T15:00:00Z'),Date.parse('2026-11-30T16:00:00Z'),'Scheduled event']]);
  assert.deepEqual(await parseCalendar(feed(recurring.replace('RRULE:','EXDATE;TZID=America/Chicago:20261130T090000\r\nRRULE:')),now),[]);
  const override=event(['UID:weekly','RECURRENCE-ID;TZID=America/Chicago:20261130T090000','DTSTART;TZID=America/Chicago:20261130T110000','DTEND;TZID=America/Chicago:20261130T120000']);
  const moved=await parseCalendar(feed(recurring,override),now);assert.equal(moved.length,1);assert.equal(moved[0][0],Date.parse('2026-11-30T17:00:00Z'));
@@ -40,9 +40,30 @@ test('calendar URLs reject internal hosts, redirects, and unsupported origins; A
  try{
  assert.equal((await req('/calendar','PUT',{url},'device-test')).status,403);
  assert.equal((await req('/calendar','PUT',{url})).status,200);
- const r=await req('/calendar/mode','PUT',{enabled:true});assert.equal(r.status,200);const s=await r.json();assert.equal(s.statusId,'busy');assert.equal(s.source,'calendar');assert.ok(!JSON.stringify(s).includes('private'));assert.ok(!JSON.stringify(s).includes('SUMMARY'));
+ const r=await req('/calendar/mode','PUT',{enabled:true});assert.equal(r.status,200);const s=await r.json();assert.equal(s.statusId,'busy');assert.equal(s.source,'calendar');assert.equal(s.message,'Private meeting');assert.equal(s.manualMessage,'Ready when you are.');assert.ok(!JSON.stringify(s).includes('SUMMARY'));
  const device=await(await req('/state','GET',undefined,'device-test')).json();assert.equal(device.calendar.busy,true);assert.ok(!JSON.stringify(device).includes(url));
  await req('/state/status','PUT',{statusId:'free'});await d.calendar.sync();assert.equal(d.store.data.statusId,'free');
  await req('/calendar','DELETE');assert.equal(d.store.data.source,'manual');assert.equal(d.calendar.summary().configured,false);
  }finally{d.server.closeAllConnections();await new Promise(r=>d.server.close(r));}
+});
+import {setTimeout as delay} from 'node:timers/promises';
+test('background scheduler updates event title/status without Refresh now and preserves manual message/Pomodoro',async()=>{
+ let clock=Date.parse('2026-11-30T14:59:59Z'),calls=0;
+ const d=createDesk({apiKey:'test',publicUrl:'https://desk.test',tickMs:20,calendarOptions:{now:()=>clock,fetchImpl:async()=>{calls++;return new Response(feed(meeting));}}});
+ const snapshot=async()=>{const token=d.login.issue(true).token;return (await fetch('http://127.0.0.1:'+d.server.address().port+'/api/state',{headers:{Authorization:'Bearer '+token}})).json();};
+ await d.login.setup('project','testing a private passphrase');await new Promise(r=>d.server.listen(0,'127.0.0.1',r));
+ try{
+ d.store.message('Back soon');d.calendar.configure(url);d.calendar.setEnabled(true);d.store.data.source='calendar';await d.calendar.sync();
+ assert.equal((await snapshot()).message,'Back soon');clock=now;
+ const until=Date.now()+2000;while(d.store.data.statusId!=='busy'&&Date.now()<until)await delay(20);
+ const busy=await snapshot();assert.equal(busy.statusId,'busy');assert.equal(busy.message,'Private meeting');assert.equal(busy.calendar.activeTitle,'Private meeting');assert.equal(busy.manualMessage,'Back soon');assert.equal(busy.timerState,'idle');assert.equal(busy.remaining,1500);
+ d.store.timer('start',60);const focus=await snapshot();assert.equal(focus.message,'Back soon');assert.equal(focus.calendar.activeTitle,null);assert.equal(focus.statusId,'focus');
+ d.store.timer('stop');d.store.data.source='calendar';clock=Date.parse('2026-11-30T16:00:00Z');const end=Date.now()+2000;while(d.store.data.statusId!=='free'&&Date.now()<end)await delay(20);
+ const free=await snapshot();assert.equal(free.statusId,'free');assert.equal(free.message,'Back soon');assert.equal(free.calendar.activeTitle,null);assert.ok(calls>=2);
+ assert.ok(!d.store.db.prepare('SELECT value FROM documents WHERE id=?').get('desk').value.includes('Private meeting'));
+ }finally{d.server.closeAllConnections();await new Promise(r=>d.server.close(r));}
+});
+test('event titles are bounded plain text, overlaps choose earliest event and overrides supply their own title',async()=>{
+ const ranges=await parseCalendar(feed(meeting.replace('Private meeting','a'.repeat(60))),now);assert.equal(ranges[0][2].length,40);
+ const store=new Store();try{const c=new Calendar(store,{now:()=>now});c.configure(url);c.setEnabled(true);c.info.lastSyncAt=now;c.ranges=[[now-1000,now+2000,'Later'],[now-2000,now+1000,'Earlier']];store.data.source='calendar';assert.equal(c.activeTitle(),'Earlier');store.status('busy');assert.equal(c.activeTitle(),null);}finally{store.close();}
 });
