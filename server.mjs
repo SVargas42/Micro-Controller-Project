@@ -9,6 +9,7 @@ import {networkInterfaces} from 'node:os';
 import QRCode from 'qrcode';
 import {Store} from './lib/store.mjs';
 import {Teams} from './lib/teams.mjs';
+import {Login,compare} from './lib/auth.mjs';
 const root=dirname(fileURLToPath(import.meta.url));
 const equal=(a,b)=>typeof a==='string'&&Buffer.byteLength(a)===Buffer.byteLength(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
 export function createDesk(options={}){
@@ -18,17 +19,28 @@ export function createDesk(options={}){
  const store=new Store(options.dbPath||':memory:',options.now);
  const cfg=options.msConfig||{tenant:process.env.MS_TENANT_ID,clientId:process.env.MS_CLIENT_ID,secret:process.env.MS_CLIENT_SECRET,redirect:process.env.MS_REDIRECT_URI||`${publicUrl.origin}/auth/microsoft/callback`};
  if(cfg.clientId&&new URL(cfg.redirect).origin!==publicUrl.origin)throw Error('Microsoft redirect origin must match PUBLIC_URL');
- const teams=new Teams(cfg,store,options.teamsOptions);let lastSeen=0;
- const app=express();app.disable('x-powered-by');
+ const teams=new Teams(cfg,store,options.teamsOptions);const login=new Login(store.db,{now:options.authNow});let lastSeen=0;
+ const cookieName=publicUrl.protocol==='https:'?'__Host-desk_session':'desk_session';
+ const cookieOptions={httpOnly:true,secure:publicUrl.protocol==='https:',sameSite:'lax',path:'/'};
+ const cookieToken=req=>(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith(cookieName+'='))?.slice(cookieName.length+1);
+ const bearer=req=>(req.headers.authorization||'').startsWith('Bearer ')?req.headers.authorization.slice(7):null;
+ function sameOrigin(req,res,next){if((req.headers.origin&&req.headers.origin!==publicUrl.origin)||req.headers['sec-fetch-site']==='cross-site')return res.status(403).json({error:'Use the project website to sign in.'});next();}
+ const app=express();app.disable('x-powered-by');app.set('trust proxy','loopback');
  app.use((req,res,next)=>{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");res.setHeader('Cache-Control','no-store');next();});
  app.use(express.json({limit:'4kb'}));const tries=new Map();
- function auth(req,res,next){const token=(req.headers.authorization||'').replace(/^Bearer /,'');if(equal(token,apiKey)){req.role='control';return next();}const deviceKey=options.deviceKey||process.env.DEVICE_KEY;if(deviceKey&&equal(token,deviceKey)){req.role='device';return next();}const ip=req.socket.remoteAddress,now=Date.now();let record=tries.get(ip);if(!record||now-record.at>60000){record={at:now,count:0};tries.set(ip,record);}record.count++;if(tries.size>1000)for(const [k,v]of tries)if(now-v.at>60000)tries.delete(k);res.status(record.count>30?429:401).json({error:'Access key required or incorrect'});}
+ function auth(req,res,next){const token=bearer(req),browserToken=cookieToken(req),session=login.find(token||browserToken);if(session){req.role='control';req.session=session;req.sessionToken=token||browserToken;if(!token&&!['GET','HEAD'].includes(req.method)){if(req.headers.origin&&req.headers.origin!==publicUrl.origin)return res.status(403).json({error:'Invalid request origin'});if(!compare(req.headers['x-csrf-token'],session.csrf))return res.status(403).json({error:'Session check failed. Reload the page.'});}return next();}const deviceKey=options.deviceKey||process.env.DEVICE_KEY;if(token&&((deviceKey&&equal(token,deviceKey))||equal(token,apiKey))){req.role='device';return next();}const ip=req.socket.remoteAddress,now=Date.now();let record=tries.get(ip);if(!record||now-record.at>60000){record={at:now,count:0};tries.set(ip,record);}record.count++;if(tries.size>1000)for(const [k,v]of tries)if(now-v.at>60000)tries.delete(k);res.status(record.count>30?429:401).json({error:'Please sign in to continue.'});}
  const control=(req,res,next)=>req.role==='control'?next():res.status(403).json({error:'Read-only device key'});
  function snapshot(){return store.snapshot(teams.summary(),{connected:lastSeen>0&&Date.now()-lastSeen<10000,lastSeenAt:lastSeen||null});}
- app.get('/api/health',(req,res)=>res.json({ok:true,version:'2.0.0'}));
+ app.get('/api/health',(req,res)=>res.json({ok:true,version:'2.1.0'}));
  app.get('/api/config',(req,res)=>res.json({publicUrl:publicUrl.origin,teamsConfigured:teams.info.configured}));
+ app.get('/api/auth/status',(req,res)=>res.json({setupRequired:!login.configured()}));
+ function sendSession(req,res){const session=login.issue(req.body.remember!==false),native=req.headers['x-desk-client']==='mobile';if(!native)res.cookie(cookieName,session.token,{...cookieOptions,...(req.body.remember!==false?{maxAge:session.expires-Date.now()}: {})});res.json({username:login.find(session.token).username,csrf:session.csrf,expires:session.expires,...(native?{token:session.token}:{})});}
+ app.post('/api/auth/setup',sameOrigin,async(req,res,next)=>{try{login.rate(req.ip);if(login.configured())return res.status(409).json({error:'Project login is already configured.'});if(!compare(req.body?.setupKey,apiKey))return res.status(401).json({error:'Setup code is incorrect.'});await login.setup(req.body?.username,req.body?.password);sendSession(req,res);}catch(e){next(e);}});
+ app.post('/api/auth/login',sameOrigin,async(req,res,next)=>{try{login.rate(req.ip);await login.verify(req.body?.username,req.body?.password);sendSession(req,res);}catch(e){next(e);}});
  app.get('/auth/microsoft/callback',async(req,res)=>{try{const cookie=(req.headers.cookie||'').split('; ').find(v=>v.startsWith('desk_oauth='))?.slice(11);await teams.finish(req.query.state,req.query.code,cookie);res.clearCookie('desk_oauth',{path:'/auth/microsoft',sameSite:'lax',httpOnly:true,secure:publicUrl.protocol==='https:'});res.redirect('/?teams=connected');}catch{res.status(400).type('text').send('Microsoft sign-in failed or expired. Return to the controller and reconnect. Check Entra redirect URI and consent.');}});
  app.use('/api',auth);
+ app.get('/api/auth/session',control,(req,res)=>res.json({username:req.session.username,csrf:req.session.csrf,expires:req.session.expires}));
+ app.post('/api/auth/logout',control,(req,res)=>{login.revoke(req.sessionToken);res.clearCookie(cookieName,cookieOptions);res.json({ok:true});});
  app.get('/api/state',(req,res)=>res.json(snapshot()));
  app.get('/api/statuses',(req,res)=>res.json(store.data.statuses));
  app.put('/api/state/status',control,(req,res)=>{store.status(req.body?.statusId);res.json(snapshot());});
@@ -45,12 +57,12 @@ export function createDesk(options={}){
  app.use(express.static(resolve(root,'web'),{index:'index.html'}));
  app.use((err,req,res,next)=>{const code=err.status>=400&&err.status<600?err.status:500;res.status(code).json({error:code===500?'Server error':err.message});});
  const tick=setInterval(()=>{store.settle();void teams.sync();},15000);tick.unref();
- const server=http.createServer(app);server.on('close',()=>{clearInterval(tick);store.close();});return {server,store,teams};
+ const server=http.createServer(app);server.on('close',()=>{clearInterval(tick);store.close();});return {server,store,teams,login};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
  const data=resolve(process.env.DATA_DIR||'data');mkdirSync(data,{recursive:true,mode:0o700});let key=process.env.API_KEY;
  if(!key){const path=resolve(data,'api-key');if(!existsSync(path))writeFileSync(path,randomBytes(32).toString('hex'),{mode:0o600});key=readFileSync(path,'utf8').trim();}
  const port=Number(process.env.PORT||8080),host=process.env.HOST||'127.0.0.1';const {server}=createDesk({apiKey:key,dbPath:resolve(data,'desk.sqlite')});
- server.listen(port,host,()=>{console.log(`Smart Desk server: http://localhost:${port}`);console.log('Enter API_KEY from .env, or the generated key in data/api-key, in the controller.');console.log(`QR destination: ${process.env.PUBLIC_URL||'http://localhost:8080'} — set PUBLIC_URL to a phone-reachable URL before sharing.`);if(host==='0.0.0.0')for(const entries of Object.values(networkInterfaces()))for(const e of entries||[])if(e.family==='IPv4'&&!e.internal)console.log(`LAN candidate: http://${e.address}:${port}`);});
+ server.listen(port,host,()=>{console.log(`Smart Desk server: http://localhost:${port}`);console.log('Sign in with your shared project username and password. First-time setup uses API_KEY from .env or data/api-key once.');console.log(`QR destination: ${process.env.PUBLIC_URL||'http://localhost:8080'} — set PUBLIC_URL to a phone-reachable URL before sharing.`);if(host==='0.0.0.0')for(const entries of Object.values(networkInterfaces()))for(const e of entries||[])if(e.family==='IPv4'&&!e.internal)console.log(`LAN candidate: http://${e.address}:${port}`);});
  for(const sig of ['SIGINT','SIGTERM'])process.on(sig,()=>server.close(()=>process.exit(0)));
 }

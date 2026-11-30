@@ -21,9 +21,9 @@ APK: `mobile/build/app/outputs/flutter-apk/app-release.apk`. Install on the BLU 
 
 ## Connect
 
-Enter the public HTTPS origin, such as `https://YOUR_DOMAIN`, and the controller key provided privately by the server administrator. Select Connect. Alternatively Scan QR, allow camera access, confirm the scanned server address, enter the key, then Connect. The QR fills the address only; it does not install the app, join Wi-Fi, or authenticate. You can always paste the URL instead.
+The app defaults to the deployed HTTPS server. Enter your team's shared username/password and select Sign in. The administrator creates this login once in the website, not in the app. Alternatively Scan QR, allow camera access, confirm the scanned server address, then sign in normally. The QR fills the address only; it does not install the app, join Wi-Fi, or authenticate.
 
-The app stores the server/key in OS-backed secure storage. Forget key removes them. Editing the fields does not change the active server until Connect is selected. The app polls while foregrounded every two seconds and pauses when backgrounded. A failed request reports Disconnected; retained state is the last received state, not proof of a live device.
+The app stores the server/username and expiring session in OS-backed secure storage; it does not save the password. Sign out revokes the session. It requires a connection to complete sign-out, so retry if temporarily offline. Sessions expire after 30 days and then require another login. Editing connection fields takes effect when Sign in is selected. The app polls while foregrounded every two seconds and pauses when backgrounded. A failed request reports Disconnected; retained state is the last received state, not proof of a live device. Version 2.1 removes any previously saved project key on startup. If replacing a 2.0 APK fails due to development-signature mismatch, uninstall the old classroom build first.
 
 Features: status selection; custom status add/delete; message edit; timer start/pause/resume/stop; device connection indicator; QR scanning; Teams sync enable/disable/disconnect after Microsoft sign-in is completed in the website. Teams sign-in itself intentionally stays in the website. No Microsoft client secret is bundled in the app.
 

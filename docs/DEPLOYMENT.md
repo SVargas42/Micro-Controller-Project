@@ -41,7 +41,7 @@ API_KEY=YOUR_RANDOM_CONTROL_KEY
 DEVICE_KEY=YOUR_DIFFERENT_RANDOM_DEVICE_KEY
 ```
 
-Generate keys on the VM with `openssl rand -hex 32` and place them directly in .env. Share the controller key privately with teammates. The device key may read state/statuses and send heartbeats, but cannot mutate state or connect Teams. Do not commit keys. Leave Microsoft fields blank until Entra is configured.
+Generate keys on the VM with `openssl rand -hex 32` and place them directly in .env. API_KEY is the administrator's one-time setup proof; share the chosen username/password with teammates after setup, not this key. The device key may read state/statuses and send heartbeats, but cannot mutate state or connect Teams. Do not commit keys. Leave Microsoft fields blank until Entra is configured.
 
 ```sh
 command -v node
@@ -62,7 +62,7 @@ curl https://YOUR_ACTUAL_DOMAIN/api/health
 sudo systemctl status smart-desk --no-pager
 ```
 
-Open the HTTPS website externally, enter the control key, and use the QR code to open it on another phone. Do not enter the key through a plain HTTP public IP address. Test changing state from two clients and restarting the service to verify persistence. Verify a real trusted certificate without bypassing browser warnings.
+Open the HTTPS website externally, complete first-time project login setup, and use the QR code to open it on another phone. Sign in there with the shared username/password. Never submit credentials through a plain HTTP public IP address. Test changing state from two clients and restarting the service to verify persistence. Verify a real trusted certificate without bypassing browser warnings.
 
 ## Updates, backups and diagnostics
 
@@ -72,4 +72,4 @@ For updates, pull changes into the deployment, run npm ci, and restart smart-des
 
 Diagnostics: `sudo journalctl -u smart-desk -n 50 --no-pager`, `sudo journalctl -u caddy -n 50 --no-pager`. Do not paste logs containing keys, tokens, account data or private messages into public issues. No request body/Authorization logging is enabled by this app.
 
-This is one shared desk, one process, one database, and one linked Microsoft account. It is not a multi-user tenant service. API keys are shared project credentials, not individual logins. Budget alerts do not cap charges; monitor your GCP usage separately.
+This is one shared desk, one process, one database, one shared project login and one linked Microsoft account. It is not a multi-user tenant service. Budget alerts do not cap charges; monitor your GCP usage separately.

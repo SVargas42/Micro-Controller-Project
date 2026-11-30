@@ -18,7 +18,7 @@ This build uses one **school/work account** per shared desk and delegated **Pres
 6. In **API permissions**, add **Microsoft Graph > Delegated permissions > Presence.Read**. The sign-in also requests offline_access for refresh. Do not grant application-wide permissions.
 7. Under **Certificates & secrets**, create a short-lived client secret according to school policy. Put its **value**, not secret ID, directly into the server's .env. Never put it in chat, GitHub, Flutter, QR codes or ESP32 firmware.
 8. Set MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET and MS_REDIRECT_URI in .env. The redirect origin must match PUBLIC_URL. Restart the server.
-9. Open the website at that exact origin, enter the project access key, and select **Connect Teams**.
+9. Open the website at that exact origin, sign in with your shared project username/password, and select **Connect Teams**.
 10. Microsoft presents sign-in and consent. After returning, explicitly select **Use Teams status**.
 
 If you cannot register the application or see **Need admin approval**, ask campus IT to register/approve this limited delegated application. Do not try to bypass tenant policy. The application stays usable manually while approval is pending.
@@ -33,6 +33,6 @@ If you cannot register the application or see **Need admin approval**, ask campu
 - Messages stay manually controlled; Teams status notes/calendar contents are not imported.
 - Errors leave the last desk status intact and are shown in the controller. Graph 429 responses cause backoff.
 - OAuth uses Microsoft MSAL, a browser-bound one-use state, PKCE, and server-side client secret. Token cache stays in server memory. After restarting the server, reconnect Microsoft and enable sync again.
-- Any teammate with the shared controller key can replace/disconnect the linked account. Individual owners/roles are beyond this class prototype.
+- Any teammate signed into the shared project login can replace/disconnect the linked account. Individual accounts/roles are not used in this project.
 
 Official references: https://learn.microsoft.com/en-us/graph/api/presence-get?view=graph-rest-1.0 ; https://learn.microsoft.com/en-us/entra/msal/javascript/node/acquire-token-requests .
