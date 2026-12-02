@@ -1,11 +1,11 @@
 {
   "name": "smart-desk-totem",
-  "version": "2.2.1",
+  "version": "2.2.2",
   "private": true,
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
-    "test": "node --test test.mjs cloud.test.mjs auth.test.mjs calendar.test.mjs",
+    "test": "node --test test.mjs cloud.test.mjs auth.test.mjs calendar.test.mjs timer.test.mjs",
     "prepare-firmware": "node prepare-firmware.mjs"
   },
   "engines": {

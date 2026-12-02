@@ -33,7 +33,7 @@ export function createDesk(options={}){
  function auth(req,res,next){const token=bearer(req),browserToken=cookieToken(req),session=login.find(token||browserToken);if(session){req.role='control';req.session=session;req.sessionToken=token||browserToken;if(!token&&!['GET','HEAD'].includes(req.method)){if(req.headers.origin&&req.headers.origin!==publicUrl.origin)return res.status(403).json({error:'Invalid request origin'});if(!compare(req.headers['x-csrf-token'],session.csrf))return res.status(403).json({error:'Session check failed. Reload the page.'});}return next();}const deviceKey=options.deviceKey||process.env.DEVICE_KEY;if(token&&((deviceKey&&equal(token,deviceKey))||equal(token,apiKey))){req.role='device';return next();}const ip=req.socket.remoteAddress,now=Date.now();let record=tries.get(ip);if(!record||now-record.at>60000){record={at:now,count:0};tries.set(ip,record);}record.count++;if(tries.size>1000)for(const [k,v]of tries)if(now-v.at>60000)tries.delete(k);res.status(record.count>30?429:401).json({error:'Please sign in to continue.'});}
  const control=(req,res,next)=>req.role==='control'?next():res.status(403).json({error:'Read-only device key'});
  function snapshot(){const state=store.snapshot(teams.summary(),{connected:lastSeen>0&&Date.now()-lastSeen<10000,lastSeenAt:lastSeen||null});return {...state,manualMessage:state.message,message:calendar.activeTitle()||state.message,calendar:calendar.summary()};}
- app.get('/api/health',(req,res)=>res.json({ok:true,version:'2.2.1'}));
+ app.get('/api/health',(req,res)=>res.json({ok:true,version:'2.2.2'}));
  app.get('/api/config',(req,res)=>res.json({publicUrl:publicUrl.origin,teamsConfigured:teams.info.configured}));
  app.get('/api/auth/status',(req,res)=>res.json({setupRequired:!login.configured()}));
  function sendSession(req,res){const session=login.issue(req.body.remember!==false),native=req.headers['x-desk-client']==='mobile';if(!native)res.cookie(cookieName,session.token,{...cookieOptions,...(req.body.remember!==false?{maxAge:session.expires-Date.now()}: {})});res.json({username:login.find(session.token).username,csrf:session.csrf,expires:session.expires,...(native?{token:session.token}:{})});}
@@ -47,11 +47,12 @@ export function createDesk(options={}){
  app.get('/api/statuses',(req,res)=>res.json(store.data.statuses));
  app.put('/api/state/status',control,(req,res)=>{store.status(req.body?.statusId);res.json(snapshot());});
  app.put('/api/state/message',control,(req,res)=>{store.message(req.body?.message);res.json(snapshot());});
- app.post('/api/statuses',control,(req,res)=>res.status(201).json(store.add(req.body?.label,req.body?.color)));
+ app.post('/api/statuses',control,(req,res)=>res.status(201).json(store.add(req.body?.label,req.body?.color,req.body?.colorEffect)));
+ app.patch('/api/statuses/:id',control,(req,res)=>res.json(store.effect(req.params.id,req.body?.colorEffect)));
  app.delete('/api/statuses/:id',control,(req,res)=>{store.remove(req.params.id);res.json(snapshot());});
- app.post('/api/timer/:action',control,(req,res)=>{store.timer(req.params.action,req.body?.seconds??(typeof req.body?.minutes==='number'?req.body.minutes*60:undefined));res.json(snapshot());});
+ app.post('/api/timer/:action',control,(req,res)=>{store.timer(req.params.action,req.params.action==='pomodoro'?req.body:req.body?.seconds??(typeof req.body?.minutes==='number'?req.body.minutes*60:undefined),req.body?.label);res.json(snapshot());});
  app.post('/api/device/heartbeat',(req,res)=>{lastSeen=Date.now();res.json({ok:true,serverTime:Date.now()/1000});});
- app.get('/api/share',control,async(req,res,next)=>{try{res.json({url:publicUrl.origin,qr:await QRCode.toDataURL(publicUrl.origin,{width:256,margin:3,errorCorrectionLevel:'M'})});}catch(e){next(e);}});
+ app.get('/api/share',control,async(req,res,next)=>{try{res.json({url:publicUrl.origin,qr:await QRCode.toDataURL(publicUrl.origin,{width:512,margin:3,errorCorrectionLevel:'M'})});}catch(e){next(e);}});
  app.put('/api/calendar',control,(req,res)=>{calendar.configure(req.body?.url);if(store.data.source==='calendar'){store.data.source='manual';store.save();}res.json(calendar.summary());});
  app.put('/api/calendar/mode',control,async(req,res,next)=>{try{calendar.setEnabled(req.body?.enabled);store.data.source=req.body.enabled?'calendar':'manual';store.save();if(req.body.enabled){teams.setEnabled(false);await calendar.sync();}res.json(snapshot());}catch(e){next(e);}});
  app.post('/api/calendar/refresh',control,async(req,res)=>{await calendar.sync(true);res.json(snapshot());});

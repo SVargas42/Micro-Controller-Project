@@ -2,7 +2,7 @@
 
 A shared Node.js server, website, native Flutter Android app, and ESP32-S3 display client. One server owns status, custom messages, and timer state. All clients use its authenticated JSON API. This version follows the server-centered proposal; it preserves the original standalone prototype separately.
 
-**Deployed controller:** https://136.114.219.25.sslip.io — see [access instructions](docs/ACCESS.md) for shared username/password sign-in, Android artifact and device setup.
+**Deployed controller:** https://deskbuddies.duckdns.org — see [access instructions](docs/ACCESS.md) for shared username/password sign-in, Android artifact and device setup.
 
 ## Run the shared server locally
 
@@ -25,7 +25,7 @@ For a phone/laptop on your LAN, set `HOST=0.0.0.0` and `PUBLIC_URL=http://YOUR_L
 ## What is implemented
 
 - Persistent SQLite state in `data/desk.sqlite`; state survives server restarts.
-- Website: dynamic status selection, add/delete custom statuses, messages, synchronized timer controls, device connection indicator, QR access link, optional Microsoft sign-in/presence sync.
+- Website: dynamic status selection, add/delete custom statuses, messages, synchronized timer controls, device connection indicator, QR access link, Outlook calendar connection, named focus timers and Pomodoro.
 - Server: authenticated API, separate optional read-only device key, validation, deadline timers, shared state, heartbeat tracking, QR generation, MSAL-based delegated Microsoft Graph integration.
 - Website uses protected session cookies; Flutter securely stores an expiring session token instead of a password. Sign out revokes the current device's session. Remembered sessions last up to 30 days; without remembering, website sessions are limited to 12 hours and use a browser-session cookie.
 - Flutter app source: native controls and status management, username/password sign-in, secure session storage, camera QR scanning, shared API polling, Teams sync controls after website sign-in.
@@ -67,3 +67,17 @@ Never commit .env, data/, secrets.h, credentials, or private account information
 
 ## Calendar alternative
 Published Outlook ICS feeds can drive scheduled Busy/Free status without Entra. Connect the link privately in the website; see [calendar setup and behavior](docs/CALENDAR.md). Existing Android and ESP32 clients display the shared result. This reflects scheduled availability, not live Teams presence.
+
+## Custom timers and Pomodoro
+
+Named focus timers support 1–120 minutes. Pomodoro supports focus 1–120 minutes, break 1–60 minutes and 1–12 rounds. Each round includes a break, including the last round. Set focus, break and round values directly in the timer form. Preset controls were removed to keep this workflow simple. The active timer persists on the server and is shared across clients.
+
+Focus uses Focus status; breaks use Free. Pause/Resume preserves the current phase. Stop/reset clears the plan and resets to its focus duration. Calendar automation stays paused until explicitly resumed. Deadlines advance even with browsers closed; phases catch up after downtime. The server checks phases every 15 seconds and on state requests. Current ESP32 firmware displays countdown/status, but not the website task label or round details.
+
+POST /api/timer/start accepts {seconds,label}; POST /api/timer/pomodoro accepts {focusSeconds,breakSeconds,rounds,label}, protected by existing session/CSRF rules. State adds timerLabel and nullable timerPlan {focusSeconds,breakSeconds,rounds,round,phase}; phase is focus or break. Standalone requests remain compatible.
+
+Phone access includes a larger QR and Copy link. Outlook ICS instructions appear in a collapsible panel. Panel transitions respect reduced-motion preferences.
+
+Custom statuses support optional colorEffect: solid (default) or rainbow. Rainbow animates slowly in the website, honors reduced-motion preferences and retains a valid HEX fallback for existing hardware clients. POST /api/statuses accepts colorEffect; PATCH /api/statuses/:id updates it for custom statuses only. Built-in effects remain fixed.
+
+Suggested colors can be customized with Edit palette and restored with Reset palette. Palette choices are saved only in the current browser. Solid and RGB swatches control custom status appearance; the Color heading does not open the native picker.
