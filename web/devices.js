@@ -1,4 +1,5 @@
 // Uses the existing site's session, api() helper, sign-in state and CSRF token.
+const expectedDeviceUuid=(new URLSearchParams(location.search).get('device_uuid')||'').toLowerCase();
 let deviceReview = null, devicesLoading = false, deviceSignature = '', lastDevicesFetch = 0;
 const deviceNotice = text => { document.getElementById('devices-feedback').textContent = text; };
 function resetDeviceReview() {
@@ -58,6 +59,7 @@ document.getElementById('device-code-form').onsubmit = async e => {
  try {
   const review = await api('/device/verification', 'POST', {user_code: document.getElementById('device-code').value});
   if (current !== epoch || !signedIn) return;
+  if(expectedDeviceUuid&&review.device_uuid!==expectedDeviceUuid)throw Error('This code belongs to a different buddy than the printed QR. Check the device identity and code.');
   deviceReview = review;
   document.getElementById('device-review-text').textContent = `Authorize “${review.device_name}” (Buddy ID · ${review.device_label}) for project ${username}?`;
   if(review.recovery)document.getElementById('device-review-text').textContent+=' This replaces the existing credential while keeping the same buddy identity.';

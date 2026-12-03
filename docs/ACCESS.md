@@ -1,6 +1,6 @@
 # Access the deployed project
 
-Live controller: **https://136.114.219.25.sslip.io**
+Live controller: **https://deskbuddies.duckdns.org**
 
 Installed on November 29, 2026 on the existing GCP VM `microcontrolerproject` in `us-central1-c`. The hostname encodes the observed public IP; if the VM IP changes, update the hostname, Caddy configuration, PUBLIC_URL, Microsoft redirect URI and client configurations. Reserve the IP or use a domain you control for a stable final deployment.
 
@@ -27,7 +27,7 @@ Normal sign-in offers **Keep me signed in on this device**, which lasts up to 30
 
 Open the repository's **Actions > Project checks** and select a successful run containing the current mobile code. Download the **smart-desk-android** artifact; extract it to get app-release.apk. Build artifacts normally require GitHub sign-in and expire according to GitHub retention. Install on your Android device using your approved installation workflow. These are development-signed classroom builds, not a Play Store release.
 
-Install the **2.1.0 or newer** APK for username/password sign-in. The app defaults to `https://136.114.219.25.sslip.io`; enter the same username/password and Sign in. It saves the expiring session in OS-backed secure storage, not the password. Scan QR can fill another server address. No project password, device key or Microsoft secret is embedded in the APK. Older 2.0 app builds used the key-based flow and should be replaced. If Android rejects an update due to different development signing keys, uninstall the old classroom build and install the new one; saved app settings will be cleared.
+Install the **2.1.0 or newer** APK for username/password sign-in. The app defaults to `https://deskbuddies.duckdns.org`; enter the same username/password and Sign in. It saves the expiring session in OS-backed secure storage, not the password. Scan QR can fill another server address. No project password, device key or Microsoft secret is embedded in the APK. Older 2.0 app builds used the key-based flow and should be replaced. If Android rejects an update due to different development signing keys, uninstall the old classroom build and install the new one; saved app settings will be cleared.
 
 If no successful APK artifact is available, the native build is not ready to install yet; use the website while the build is fixed. Compilation is not evidence of testing on the BLU G50 Plus/Pixel; verify those phones separately.
 
@@ -49,7 +49,7 @@ Existing device keys continue to work. API_KEY is retained as the setup proof an
 
 Teams integration is implemented but **not configured with a live account**. Follow [TEAMS.md](TEAMS.md). Register the project's Web application in your school/work tenant and use this exact redirect URI:
 
-`https://136.114.219.25.sslip.io/auth/microsoft/callback`
+`https://deskbuddies.duckdns.org/auth/microsoft/callback`
 
 Set the Microsoft fields in `/opt/smart-desk/.env`, restart smart-desk, then Connect Teams in the website and grant consent through Microsoft's page. Enable Use Teams status after returning. School IT may need to approve registration/consent. Reconnect Teams after a server restart because the token cache is deliberately memory-only.
 
@@ -58,7 +58,7 @@ Set the Microsoft fields in `/opt/smart-desk/.env`, restart smart-desk, then Con
 ```sh
 sudo systemctl status smart-desk caddy --no-pager
 sudo systemctl restart smart-desk
-curl https://136.114.219.25.sslip.io/api/health
+curl https://deskbuddies.duckdns.org/api/health
 ```
 
 The application is in `/opt/smart-desk`; state is in its private `data/desk.sqlite`; keys are in its private `.env`. Both services are enabled to start at boot. Node listens only on 127.0.0.1:8080 and Caddy terminates HTTPS. Public HTTPS, the page, authenticated state retrieval and QR address were checked after installation. Physical display/phone behavior and live Teams consent were not part of those server checks.

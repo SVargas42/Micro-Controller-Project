@@ -10,7 +10,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 void main() { WidgetsFlutterBinding.ensureInitialized(); runApp(const DeskApp()); }
 class DeskApp extends StatelessWidget {
  const DeskApp({super.key});
- @override Widget build(BuildContext context) => MaterialApp(title:'Smart Desk',debugShowCheckedModeBanner:false,theme:ThemeData(brightness:Brightness.dark,colorSchemeSeed:const Color(0xFFB7F66B),useMaterial3:true),home:const ControllerPage());
+ @override Widget build(BuildContext context) => MaterialApp(title:'Desk Buddy',debugShowCheckedModeBanner:false,theme:ThemeData(brightness:Brightness.dark,colorSchemeSeed:const Color(0xFFB7F66B),useMaterial3:true),home:const ControllerPage());
 }
 class ControllerPage extends StatefulWidget {
  const ControllerPage({super.key});
@@ -56,7 +56,7 @@ class _ControllerState extends State<ControllerPage> with WidgetsBindingObserver
  @override void didChangeAppLifecycleState(AppLifecycleState s){active=s==AppLifecycleState.resumed;if(active)refresh();}
  @override void dispose(){WidgetsBinding.instance.removeObserver(this);timer?.cancel();client.close();for(final c in [server,username,password,message,label,color]){c.dispose();}super.dispose();}
  @override Widget build(BuildContext context){final s=state,st=s?['status'];final remaining=(s?['remaining'] as num?)?.toInt()??1500;final time='${(remaining~/60).toString().padLeft(2,'0')}:${(remaining%60).toString().padLeft(2,'0')}';final statusColor=st==null?const Color(0xFFB7F66B):Color(int.parse((st['color'] as String).replaceFirst('#','FF'),radix:16));
- return Scaffold(appBar:AppBar(title:const Text('Smart Desk')),body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
+ return Scaffold(appBar:AppBar(title:const Text('Desk Buddy')),body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
   Text(info,semanticsLabel:info),const SizedBox(height:16),
   ExpansionTile(title:const Text('Project sign-in'),initiallyExpanded:s==null,children:[TextField(controller:server,decoration:const InputDecoration(labelText:'HTTPS server URL'),keyboardType:TextInputType.url,autocorrect:false),TextField(controller:username,autofillHints:const [AutofillHints.username],autocorrect:false,decoration:const InputDecoration(labelText:'Username')),TextField(controller:password,obscureText:true,autofillHints:const [AutofillHints.password],autocorrect:false,enableSuggestions:false,decoration:const InputDecoration(labelText:'Password'),onSubmitted:(_)=>connect()),Wrap(spacing:8,children:[FilledButton(onPressed:connect,child:const Text('Sign in')),OutlinedButton(onPressed:scan,child:const Text('Scan QR')),TextButton(onPressed:forget,child:const Text('Sign out'))]),const Text('Use your team’s shared project login. The app remembers your session, not your password. QR fills the server address only.')]),
   if(s!=null)...[

@@ -13,7 +13,7 @@
 #include "device_flow.h"
 #include "display_state.h"
 
-constexpr int TFT_SCK=12,TFT_MOSI=11,TFT_CS=10,TFT_DC=9,TFT_RST=8,TFT_BL=7,BUZZER_PIN=15,BOOT_PIN=0;
+constexpr int TFT_SCK=12,TFT_MOSI=11,TFT_CS=10,TFT_DC=9,TFT_RST=8,TFT_BL=7,BUZZER_PIN=15,BUDDY_BUTTON_PIN=0;
 constexpr char CLIENT_ID[]="desk-buddy-esp32";
 Adafruit_ST7789 screen(&SPI,TFT_CS,TFT_DC,TFT_RST);
 GFXcanvas16 frame(240,320);
@@ -129,7 +129,7 @@ void draw(const DeskState& s){
   wrapped(s.note,12,270,1,3);text("Buddy ID: "+deviceUuid.substring(deviceUuid.length()-8),12,308,1);
 }
 void setup(){
-  Serial.begin(115200);pinMode(TFT_BL,OUTPUT);digitalWrite(TFT_BL,HIGH);pinMode(BOOT_PIN,INPUT_PULLUP);SPI.begin(TFT_SCK,-1,TFT_MOSI,TFT_CS);screen.init(240,320);screen.setRotation(0);
+  Serial.begin(115200);pinMode(TFT_BL,OUTPUT);digitalWrite(TFT_BL,HIGH);pinMode(BUDDY_BUTTON_PIN,INPUT_PULLUP);SPI.begin(TFT_SCK,-1,TFT_MOSI,TFT_CS);screen.init(240,320);screen.setRotation(0);
   stateLock=xSemaphoreCreateMutex();if(!stateLock||!frame.getBuffer()){screen.fillScreen(ST77XX_BLACK);screen.setCursor(10,20);screen.setTextColor(ST77XX_RED);screen.print("Display memory unavailable");while(true)delay(1000);}
   if(!String(SERVER_URL).startsWith("https://")||String(SERVER_URL).endsWith("/")){notice(BLOCKED,"Use an HTTPS server URL without a trailing slash.");draw(snapshot());screen.drawRGBBitmap(0,0,frame.getBuffer(),240,320);return;}
   if(!storage.begin("deskbuddy",false)){notice(BLOCKED,"Persistent storage unavailable.");draw(snapshot());screen.drawRGBBitmap(0,0,frame.getBuffer(),240,320);return;}
@@ -143,7 +143,7 @@ void setup(){
 }
 void loop(){
   static uint32_t lastDraw=0,held=0,tracked=0;static bool fired=false,sawRunning=false,alerted=false;
-  uint32_t now=millis();if(digitalRead(BOOT_PIN)==LOW){if(!held)held=now;if(!fired&&now-held>=2000&&networkHandle){xTaskNotify(networkHandle,1,eSetBits);fired=true;}}else{held=0;fired=false;}
+  uint32_t now=millis();if(digitalRead(BUDDY_BUTTON_PIN)==LOW){if(!held)held=now;if(!fired&&now-held>=2000&&networkHandle){xTaskNotify(networkHandle,1,eSetBits);fired=true;}}else{held=0;fired=false;}
   auto s=snapshot();if(s.session!=tracked){tracked=s.session;sawRunning=false;alerted=false;}if(s.mode==DESK&&s.timer=="running")sawRunning=true;
   if(s.mode==DESK&&s.timer=="completed"&&sawRunning&&!alerted){alerted=true;if(BUZZER_ENABLED)tone(BUZZER_PIN,2200,250);}
   if(now-lastDraw>=(s.mode==DESK&&s.rainbow?50u:250u)){lastDraw=now;draw(s);screen.drawRGBBitmap(0,0,frame.getBuffer(),240,320);}delay(5);
