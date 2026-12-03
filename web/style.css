@@ -106,3 +106,16 @@ input:focus-visible,summary:focus-visible,[tabindex="-1"]:focus{outline:3px soli
 
 /* Pairing is a focused, signed-in destination rather than a dashboard panel. */
 body:not(.pairing-page) #devices-section{display:none}.pair-entry{display:block;margin-top:20px;font-size:.9rem;line-height:1.6}.pairing-page .pair-entry{display:none}.back-to-desk{display:inline-block;font-size:.9rem;margin-bottom:16px}.pairing-page #devices-section{max-width:850px;margin:0 auto 24px}#devices-link{font-size:.9rem;font-weight:600;padding:10px 12px;border:1px solid #3b4b5c;border-radius:9px;text-decoration:none}#devices-link:hover{border-color:#b7f66b}.pairing-page .intro{max-width:850px;margin:auto}@media(max-width:700px){header .inline{justify-content:flex-end;flex-wrap:wrap;gap:8px}#devices-link{padding:8px 10px}}
+
+/* Keep the sign-in form from flashing while an existing session is restored. */
+#page-loading{display:none;min-height:360px;align-items:center;justify-content:center;gap:12px;color:#aebdcb}
+.page-loading #page-loading{display:flex}.page-loading #login-layout,.page-loading #dashboard{display:none!important}
+.loading-dot{width:8px;height:8px;border-radius:50%;background:#b7f66b;animation:loading-pulse 1.2s ease-in-out infinite}
+@keyframes loading-pulse{50%{opacity:.35}}
+@keyframes desk-arrive{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+html:not(.page-loading) #dashboard:not([hidden]),html:not(.page-loading) #login-layout:not([hidden]){animation:desk-arrive 200ms ease-out both}
+@view-transition{navigation:auto}
+::view-transition-old(root){animation:desk-fade-out 120ms ease-out both}
+::view-transition-new(root){animation:desk-fade-in 180ms ease-out both}
+@keyframes desk-fade-out{to{opacity:0}}@keyframes desk-fade-in{from{opacity:0}}
+@media(prefers-reduced-motion:reduce){.loading-dot,html:not(.page-loading) #dashboard:not([hidden]),html:not(.page-loading) #login-layout:not([hidden]){animation:none}::view-transition-old(root),::view-transition-new(root){animation:none}}
