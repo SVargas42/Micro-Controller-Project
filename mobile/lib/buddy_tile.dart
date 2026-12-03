@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 String buddyUuidSuffix(Map<String, dynamic> buddy) {
   final uuid = buddy['device_uuid'] as String?;
