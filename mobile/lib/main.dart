@@ -10,14 +10,14 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 void main() { WidgetsFlutterBinding.ensureInitialized(); runApp(const DeskApp()); }
 class DeskApp extends StatelessWidget {
  const DeskApp({super.key});
- @override Widget build(BuildContext context) => MaterialApp(title:'Smart Desk',debugShowCheckedModeBanner:false,theme:ThemeData(brightness:Brightness.dark,colorSchemeSeed:const Color(0xFFB7F66B),useMaterial3:true),home:const ControllerPage());
+ @override Widget build(BuildContext context) => MaterialApp(title:'Desk Buddy',debugShowCheckedModeBanner:false,theme:ThemeData(brightness:Brightness.dark,colorSchemeSeed:const Color(0xFFB7F66B),useMaterial3:true),home:const ControllerPage());
 }
 class ControllerPage extends StatefulWidget {
  const ControllerPage({super.key});
  @override State<ControllerPage> createState()=>_ControllerState();
 }
 class _ControllerState extends State<ControllerPage> with WidgetsBindingObserver {
- final server=TextEditingController(text:'https://136.114.219.25.sslip.io'),username=TextEditingController(),password=TextEditingController(),message=TextEditingController(),label=TextEditingController(),color=TextEditingController(text:'#F59E0B');
+ final server=TextEditingController(text:'https://deskbuddies.duckdns.org'),username=TextEditingController(),password=TextEditingController(),message=TextEditingController(),label=TextEditingController(),color=TextEditingController(text:'#F59E0B');
  final storage=const FlutterSecureStorage();final client=http.Client();
  Map<String,dynamic>? state;List<dynamic> statuses=[],buddies=[];String csrf='',buddyInfo='';bool buddiesLoading=false;DateTime? buddiesCheckedAt;Timer? timer;bool refreshing=false,mutating=false,active=true;String? connectedBase,sessionToken;int generation=0;String info='Sign in with your shared project login.';int seconds=1500;
  @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);restore();timer=Timer.periodic(const Duration(seconds:2),(_){if(active)refresh();});}
@@ -51,11 +51,12 @@ class _ControllerState extends State<ControllerPage> with WidgetsBindingObserver
   final accepted=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Remove buddy?'),content:Text('Revoke access for ${buddy['name']} (Buddy ID · ${buddyIdentity(buddy)})? Its permanent identity will be retained.'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Remove'))]));
   if(accepted!=true||!mounted||current!=generation)return;buddiesCheckedAt=null;await change('/devices/${Uri.encodeComponent(buddy['id'] as String)}',method:'DELETE');
  }
+ Future<void> recoverBuddy(dynamic buddy)async{final current=generation;final accepted=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Allow re-pairing?'),content:const Text('For five minutes this buddy may request a replacement credential. Hold its BOOT button for two seconds, then compare and approve the new code on the website. Its identity stays the same.'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Allow re-pairing'))]));if(accepted!=true||!mounted||current!=generation)return;buddiesCheckedAt=null;await change('/devices/${Uri.encodeComponent(buddy['id'] as String)}/recovery');}
  Future<void> scan()async{final result=await Navigator.of(context).push<String>(MaterialPageRoute(builder:(_)=>const ScanPage()));if(result==null||!mounted)return;try{final base=validateBase(result);final accepted=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Use this server?'),content:Text(base),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Use address'))]));if(accepted==true)server.text=base;}catch(e){setState(()=>info=e.toString());}}
  @override void didChangeAppLifecycleState(AppLifecycleState s){active=s==AppLifecycleState.resumed;if(active)refresh();}
  @override void dispose(){WidgetsBinding.instance.removeObserver(this);timer?.cancel();client.close();for(final c in [server,username,password,message,label,color]){c.dispose();}super.dispose();}
  @override Widget build(BuildContext context){final s=state,st=s?['status'];final remaining=(s?['remaining'] as num?)?.toInt()??1500;final time='${(remaining~/60).toString().padLeft(2,'0')}:${(remaining%60).toString().padLeft(2,'0')}';final statusColor=st==null?const Color(0xFFB7F66B):Color(int.parse((st['color'] as String).replaceFirst('#','FF'),radix:16));
- return Scaffold(appBar:AppBar(title:const Text('Smart Desk')),body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
+ return Scaffold(appBar:AppBar(title:const Text('Desk Buddy')),body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
   Text(info,semanticsLabel:info),const SizedBox(height:16),
   ExpansionTile(title:const Text('Project sign-in'),initiallyExpanded:s==null,children:[TextField(controller:server,decoration:const InputDecoration(labelText:'HTTPS server URL'),keyboardType:TextInputType.url,autocorrect:false),TextField(controller:username,autofillHints:const [AutofillHints.username],autocorrect:false,decoration:const InputDecoration(labelText:'Username')),TextField(controller:password,obscureText:true,autofillHints:const [AutofillHints.password],autocorrect:false,enableSuggestions:false,decoration:const InputDecoration(labelText:'Password'),onSubmitted:(_)=>connect()),Wrap(spacing:8,children:[FilledButton(onPressed:connect,child:const Text('Sign in')),OutlinedButton(onPressed:scan,child:const Text('Scan QR')),TextButton(onPressed:forget,child:const Text('Sign out'))]),const Text('Use your team’s shared project login. The app remembers your session, not your password. QR fills the server address only.')]),
   if(s!=null)...[
@@ -70,7 +71,7 @@ class _ControllerState extends State<ControllerPage> with WidgetsBindingObserver
     TextButton(onPressed:()=>refreshBuddies(force:true),child:const Text('Refresh devices')),
     if(buddyInfo.isNotEmpty)Text(buddyInfo),
     if(buddyInfo.isEmpty&&buddies.isEmpty)const Text('No paired Desk Buddies yet.'),
-    for(final buddy in buddies)BuddyTile(buddy:Map<String,dynamic>.from(buddy as Map),onRename:mutating?null:()=>renameBuddy(buddy),onRemove:mutating?null:()=>removeBuddy(buddy))
+    for(final buddy in buddies)BuddyTile(buddy:Map<String,dynamic>.from(buddy as Map),onRename:mutating?null:()=>renameBuddy(buddy),onRemove:mutating?null:()=>removeBuddy(buddy),onRecover:mutating?null:()=>recoverBuddy(buddy))
    ]),
    const SizedBox(height:20),Text('Teams: ${s['teams']['connected']?'connected':'not connected'} · ${s['teams']['activity']??'no presence received'}'),if(s['teams']['error']!=null)Text(s['teams']['error']),const Text('Connect your Microsoft account in the website first. This app can then enable or pause presence sync.'),
    if(s['teams']['connected']==true)Wrap(spacing:8,children:[OutlinedButton(onPressed:()=>change('/teams/mode',method:'PUT',body:{'enabled':!(s['teams']['enabled']==true&&s['source']=='teams')}),child:Text(s['teams']['enabled']==true&&s['source']=='teams'?'Pause Teams sync':'Use Teams status')),TextButton(onPressed:()=>change('/teams/disconnect'),child:const Text('Disconnect Teams'))]),

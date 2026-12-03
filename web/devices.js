@@ -1,4 +1,6 @@
+const devicePage=location.pathname.replace(/\/+$/,'')==='/device';
 // Uses the existing site's session, api() helper, sign-in state and CSRF token.
+const expectedDeviceUuid=(new URLSearchParams(location.search).get('device_uuid')||'').toLowerCase();
 let deviceReview = null, devicesLoading = false, deviceSignature = '', lastDevicesFetch = 0;
 const deviceNotice = text => { document.getElementById('devices-feedback').textContent = text; };
 function resetDeviceReview() {
@@ -10,7 +12,7 @@ function resetDeviceReview() {
  deviceSignature = ''; lastDevicesFetch = 0;
 }
 async function refreshDevices(force = false) {
- if (!signedIn || devicesLoading || (!force && Date.now() - lastDevicesFetch < 5000)) return;
+ if (!devicePage||!signedIn || devicesLoading || (!force && Date.now() - lastDevicesFetch < 5000)) return;
  devicesLoading = true;
  const current = epoch;
  try {
@@ -29,6 +31,7 @@ async function refreshDevices(force = false) {
    const heading = document.createElement('h3'); heading.textContent = device.name;
    const identity=document.createElement('p');identity.className='muted';identity.textContent='Buddy ID · '+device.device_label;identity.title=device.device_uuid;
    const status = document.createElement('p');
+   const recover=document.createElement('button');recover.type='button';recover.textContent='Allow re-pairing';recover.onclick=async()=>{if(!confirm('Allow this buddy to request a new credential for five minutes? Hold its BOOT button for two seconds, then compare and approve its new code. The old token is replaced only after approval.'))return;recover.disabled=true;try{await api('/devices/'+encodeURIComponent(device.id)+'/recovery','POST',{});deviceNotice('Re-pairing allowed for five minutes. Hold BOOT on the buddy, then review its new code.');await refreshDevices(true);}catch(e){deviceNotice(e.message);}finally{recover.disabled=false;}};
    const revoked = device.revoked_at !== null, expired = device.expires_at <= Date.now();
    status.textContent = (revoked ? 'Revoked' : expired ? 'Credential expired · recovery needed' : device.online ? 'Online' : 'Offline') + ' · ' + (device.last_seen ? 'Last seen ' + new Date(device.last_seen).toLocaleString() : 'Not seen yet');
    const form = document.createElement('form'); form.className = 'inline';
@@ -36,7 +39,7 @@ async function refreshDevices(force = false) {
    const input = document.createElement('input'); input.id = label.htmlFor; input.value = device.name; input.required = true; input.maxLength = 40;
    const save = document.createElement('button'); save.textContent = 'Rename';
    const revoke = document.createElement('button'); revoke.type = 'button'; revoke.textContent = 'Remove buddy';
-   form.append(label, input, save); row.append(heading, identity, status);
+   form.append(label, input, save); row.append(heading, identity, status, recover);
    const change = async (method, body) => {
     save.disabled = revoke.disabled = true;
     try { await api('/devices/' + encodeURIComponent(device.id), method, body); deviceNotice(method === 'DELETE' ? 'Buddy removed. Access revoked; its permanent identity is retained.' : 'Device renamed.'); await refreshDevices(true); }
@@ -57,8 +60,10 @@ document.getElementById('device-code-form').onsubmit = async e => {
  try {
   const review = await api('/device/verification', 'POST', {user_code: document.getElementById('device-code').value});
   if (current !== epoch || !signedIn) return;
+  if(expectedDeviceUuid&&review.device_uuid!==expectedDeviceUuid)throw Error('This code belongs to a different buddy than the printed QR. Check the device identity and code.');
   deviceReview = review;
   document.getElementById('device-review-text').textContent = `Authorize “${review.device_name}” (Buddy ID · ${review.device_label}) for project ${username}?`;
+  if(review.recovery)document.getElementById('device-review-text').textContent+=' This replaces the existing credential while keeping the same buddy identity.';
   document.getElementById('device-review-code').textContent = review.user_code;
   document.getElementById('device-review-expiry').textContent = 'Expires ' + new Date(review.expires_at).toLocaleTimeString();
   document.getElementById('device-review').hidden = false;
@@ -77,7 +82,7 @@ async function decideDevice(decision) {
   deviceReview = null; document.getElementById('device-review').hidden = true;
   document.getElementById('device-code').disabled = false; document.getElementById('device-code').value = '';
   // The code is no longer needed in browser history after a decision.
-  if (location.pathname === '/device') history.replaceState(null, '', '/device');
+  if (devicePage) history.replaceState(null, '', '/device');
   deviceNotice(decision === 'approve' ? 'Approved. Keep the Desk Buddy connected while it collects its credential. It will appear below once paired.' : 'Pairing denied.');
   document.getElementById('device-code').focus(); await refreshDevices(true);
  } catch (e) { deviceNotice(e.message === 'invalid_request' ? 'This request expired or changed. Review the device code again.' : e.message); }
@@ -90,7 +95,7 @@ document.getElementById('device-review-cancel').onclick = () => {
  document.getElementById('device-code').disabled = false; document.getElementById('device-code').focus();
 };
 document.getElementById('devices-refresh').onclick = () => { void refreshDevices(true); };
-if (location.pathname === '/device') {
+if (devicePage) {
  document.body.classList.add('pairing-page');
  document.querySelector('.intro h1').textContent = 'Pair your Desk Buddy';
  document.querySelector('.intro > p:last-child').textContent = 'Sign in normally, then review the code shown on your device. Never enter your site password on the Desk Buddy.';

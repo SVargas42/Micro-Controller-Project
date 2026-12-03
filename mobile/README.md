@@ -32,3 +32,5 @@ For local HTTP testing use a debug build (`flutter run`) and the laptop's LAN or
 ## Device identities
 
 The signed-in Desk Buddies list shows the last eight characters of each permanent device_uuid, connection/last-seen status, rename and Remove buddy. Removal revokes access but retains the identity record. The app obtains CSRF from login or the restored session and sends it for device management. This list requires the new pairing API; the deployed 2.2.3 site does not include it yet. No firmware device secrets or UUID provisioning are performed by the Android controller. Build/analyze the Android client with Flutter before distribution.
+
+The integration update defaults to https://deskbuddies.duckdns.org and includes Allow re-pairing in each buddy entry. This action requires server v2.3.1, uses session/CSRF, and opens a five-minute window; the physical device must still request and receive approval for a fresh code. Existing saved server settings are preserved; change them to the current domain if needed.
