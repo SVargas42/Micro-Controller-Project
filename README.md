@@ -81,3 +81,20 @@ Phone access includes a larger QR and Copy link. Outlook ICS instructions appear
 Custom statuses support optional colorEffect: solid (default) or rainbow. Rainbow animates slowly in the website, honors reduced-motion preferences and retains a valid HEX fallback for existing hardware clients. POST /api/statuses accepts colorEffect; PATCH /api/statuses/:id updates it for custom statuses only. Built-in effects remain fixed.
 
 Suggested colors can be customized with Edit palette and restored with Reset palette. Palette choices are saved only in the current browser. Solid and RGB swatches control custom status appearance; the Color heading does not open the native picker.
+
+## Calendar connections and message editing
+
+The website keeps unsent message drafts through background polling and reports saving, saved and failed states. Press Send message to publish. The preview shows the manual note alongside the separate calendar event card; the existing API message field retains its event-title behavior for older clients. Calendar timing is additive in calendar.activeEvent, so existing firmware remains compatible but needs an update to render the new event details.
+
+Connect up to five named Outlook ICS calendars. Their timed busy events are combined; the earliest active event is shown, and overlapping or adjacent events extend the busy-until time. Event cards show the title, local start/end time, total duration, remaining minutes and calendar name. Focus/Pomodoro continues to take precedence. Published feeds are scheduled availability, not live Teams presence.
+
+Refresh defaults to five minutes and can be set to 1, 2, 5, 10 or 15 minutes for all calendars. The server checks due refreshes every 15 seconds; Outlook's publishing delay still applies. Manual Refresh now is also available. Failed feeds show a warning and use bounded cached data; disconnected or stale feeds do not silently remain current. Existing single-calendar settings migrate automatically. Private feed URLs remain server-side and are omitted from state and management responses.
+
+Protected controller APIs (existing session/CSRF rules):
+- POST /api/calendars {name,url}: 201 with calendar summary; validates Outlook HTTPS .ics URL, unique link, name 1–40 characters, maximum five calendars.
+- DELETE /api/calendars/:id: 200 summary; 404 for unknown ID.
+- PUT /api/calendar/settings {refreshMinutes}: 200 summary; 400 for unsupported intervals.
+- Existing PUT /api/calendar {url} replaces the collection with a single calendar for backward compatibility. DELETE /api/calendar disconnects all. Existing mode/refresh endpoints apply to the collection.
+- Summary includes refreshMinutes and calendars [{id,name,lastSyncAt,error}]. Active calendar automation includes activeEvent {title,startsAt,endsAt,durationSec,remainingSec,busyUntil,calendarName,serverTime}; timestamps here are milliseconds since epoch. activeEvent is null outside a current event or during manual/focus overrides. Existing top-level timer fields and units are unchanged.
+
+The RGB website effect shares a single continuous animation color across elements; polling updates no longer reset it to the fallback. Reduced-motion preferences use a static color. The signed-out page includes a Desk Buddy introduction without changing login requirements.

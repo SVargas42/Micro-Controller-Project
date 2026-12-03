@@ -47,6 +47,49 @@ test('calendar URLs reject internal hosts, redirects, and unsupported origins; A
  }finally{d.server.closeAllConnections();await new Promise(r=>d.server.close(r));}
 });
 import {setTimeout as delay} from 'node:timers/promises';
+
+test('multiple calendars merge availability, describe event duration, persist refresh interval and hide private links',async()=>{
+ let clock=now,calls=0;
+ const second=url.replace('/private/','/second/');
+ const later=event(['UID:two','DTSTART:20261130T155000Z','DTEND:20261130T163000Z','SUMMARY:Planning']);
+ const store=new Store();const options={now:()=>clock,fetchImpl:async u=>{calls++;return new Response(feed(u===url?meeting:later));}};
+ try{
+  const c=new Calendar(store,options);c.add(url,'Work');c.add(second,'Classes');c.setEnabled(true);store.data.source='calendar';
+  assert.equal(c.summary().refreshMinutes,5);c.setRefresh(1);await c.sync();assert.equal(calls,2);
+  const summary=c.summary();assert.equal(summary.calendars.length,2);assert.equal(summary.activeEvent.title,'Private meeting');assert.equal(summary.activeEvent.durationSec,3600);assert.equal(summary.activeEvent.remainingSec,1800);assert.equal(summary.activeEvent.busyUntil,Date.parse('2026-11-30T16:30:00Z'));assert.equal(summary.activeEvent.calendarName,'Work');assert.ok(!JSON.stringify(summary).includes('/private/'));
+  clock+=59000;await c.sync();assert.equal(calls,2);clock+=1000;await c.sync();assert.equal(calls,4);
+  const restored=new Calendar(store,options);assert.equal(restored.summary().refreshMinutes,1);assert.equal(restored.summary().calendars.length,2);
+  assert.throws(()=>c.setRefresh(0));assert.throws(()=>c.setRefresh(60));assert.throws(()=>c.add(url,'Duplicate'));assert.throws(()=>c.add(second,''));
+  c.remove(c.summary().calendars[0].id);await c.sync();assert.equal(c.summary().busy,false);assert.equal(store.data.statusId,'free');
+  clock=Date.parse('2026-11-30T16:00:00Z');await c.sync();assert.equal(c.activeTitle(),'Planning');
+  c.remove(c.summary().calendars[0].id);assert.equal(c.summary().configured,false);assert.equal(c.summary().enabled,false);
+ }finally{store.close();}
+});
+
+test('legacy calendar migration and partial feed failures preserve valid events without exposing URLs',async()=>{
+ const store=new Store();try{
+  store.db.prepare('INSERT OR REPLACE INTO documents VALUES (?,?)').run('calendar',JSON.stringify({url,enabled:true}));
+  const c=new Calendar(store,{now:()=>now,fetchImpl:async u=>{if(u!==url)throw Error(u);return new Response(feed(meeting));}});
+  assert.equal(c.summary().calendars.length,1);c.add(url.replace('/private/','/offline/'),'Offline');store.data.source='calendar';await c.sync();
+  assert.equal(c.summary().busy,true);assert.equal(c.activeTitle(),'Private meeting');assert.ok(c.summary().error);assert.ok(!JSON.stringify(c.summary()).includes('/offline/'));assert.equal(c.summary().calendars[1].lastSyncAt,null);
+  c.setRefresh(10);assert.ok(!store.db.prepare('SELECT value FROM documents WHERE id=?').get('calendar').value.includes('"url":null'));
+ }finally{store.close();}
+});
+
+test('calendar management API validates intervals and denies read-only devices',async()=>{
+ const d=createDesk({apiKey:'setup',deviceKey:'readonly',publicUrl:'https://desk.test',calendarOptions:{now:()=>now,fetchImpl:async()=>new Response(feed(meeting))}});
+ await d.login.setup('project','a private testing passphrase');const token=d.login.issue(true).token;await new Promise(r=>d.server.listen(0,'127.0.0.1',r));
+ const req=(path,method,body,key=token)=>fetch('http://127.0.0.1:'+d.server.address().port+'/api'+path,{method,headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify(body)});
+ try{
+  assert.equal((await req('/calendars','POST',{name:'Work',url},'readonly')).status,403);
+  assert.equal((await req('/calendar/settings','PUT',{refreshMinutes:1},'readonly')).status,403);
+  const added=await req('/calendars','POST',{name:'Work',url});assert.equal(added.status,201);const data=await added.json();assert.equal(data.calendars[0].name,'Work');assert.ok(!JSON.stringify(data).includes(url));
+  assert.equal((await req('/calendar/settings','PUT',{refreshMinutes:3})).status,400);
+  assert.equal((await(await req('/calendar/settings','PUT',{refreshMinutes:15})).json()).refreshMinutes,15);
+  assert.equal((await req('/calendars/'+data.calendars[0].id,'DELETE',{},'readonly')).status,403);
+  assert.equal((await req('/calendars/'+data.calendars[0].id,'DELETE',{})).status,200);
+ }finally{d.server.closeAllConnections();await new Promise(r=>d.server.close(r));}
+});
 test('background scheduler updates event title/status without Refresh now and preserves manual message/Pomodoro',async()=>{
  let clock=Date.parse('2026-11-30T14:59:59Z'),calls=0;
  const d=createDesk({apiKey:'test',publicUrl:'https://desk.test',tickMs:20,calendarOptions:{now:()=>clock,fetchImpl:async()=>{calls++;return new Response(feed(meeting));}}});
