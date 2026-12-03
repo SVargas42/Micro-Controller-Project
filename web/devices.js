@@ -25,7 +25,7 @@ async function refreshDevices(force = false) {
   deviceSignature = signature;
   const list = document.getElementById('device-list');
   list.replaceChildren();
-  if (!result.devices.length) { const p = document.createElement('p'); p.textContent = 'No paired Desk Buddies yet.'; list.append(p); }
+  if (!result.devices.length) { const p = document.createElement('p'); p.textContent = 'No Desk Buddies connected yet. Enter the code shown on your display to get started.'; list.append(p); }
   for (const device of result.devices) {
    const row = document.createElement('li'); row.className = 'paired-device';
    const heading = document.createElement('h3'); heading.textContent = device.name;
@@ -97,8 +97,8 @@ document.getElementById('device-review-cancel').onclick = () => {
 document.getElementById('devices-refresh').onclick = () => { void refreshDevices(true); };
 if (devicePage) {
  document.body.classList.add('pairing-page');
- document.querySelector('.intro h1').textContent = 'Pair your Desk Buddy';
- document.querySelector('.intro > p:last-child').textContent = 'Sign in normally, then review the code shown on your device. Never enter your site password on the Desk Buddy.';
+ document.querySelector('.intro h1').textContent = 'My Desk Buddies';
+ document.querySelector('.intro > p:last-child').textContent = 'Connect your physical display, check its connection, and manage its access.';
  document.getElementById('device-code').value = (new URLSearchParams(location.search).get('user_code') || '').slice(0, 20);
 }
 setInterval(() => { void refreshDevices(); }, 5000);
