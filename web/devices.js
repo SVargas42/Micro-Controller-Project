@@ -29,6 +29,7 @@ async function refreshDevices(force = false) {
    const heading = document.createElement('h3'); heading.textContent = device.name;
    const identity=document.createElement('p');identity.className='muted';identity.textContent='Buddy ID · '+device.device_label;identity.title=device.device_uuid;
    const status = document.createElement('p');
+   const recover=document.createElement('button');recover.type='button';recover.textContent='Allow re-pairing';recover.onclick=async()=>{if(!confirm('Allow this buddy to request a new credential for five minutes? Hold its BOOT button for two seconds, then compare and approve its new code. The old token is replaced only after approval.'))return;recover.disabled=true;try{await api('/devices/'+encodeURIComponent(device.id)+'/recovery','POST',{});deviceNotice('Re-pairing allowed for five minutes. Hold BOOT on the buddy, then review its new code.');await refreshDevices(true);}catch(e){deviceNotice(e.message);}finally{recover.disabled=false;}};
    const revoked = device.revoked_at !== null, expired = device.expires_at <= Date.now();
    status.textContent = (revoked ? 'Revoked' : expired ? 'Credential expired · recovery needed' : device.online ? 'Online' : 'Offline') + ' · ' + (device.last_seen ? 'Last seen ' + new Date(device.last_seen).toLocaleString() : 'Not seen yet');
    const form = document.createElement('form'); form.className = 'inline';
@@ -36,7 +37,7 @@ async function refreshDevices(force = false) {
    const input = document.createElement('input'); input.id = label.htmlFor; input.value = device.name; input.required = true; input.maxLength = 40;
    const save = document.createElement('button'); save.textContent = 'Rename';
    const revoke = document.createElement('button'); revoke.type = 'button'; revoke.textContent = 'Remove buddy';
-   form.append(label, input, save); row.append(heading, identity, status);
+   form.append(label, input, save); row.append(heading, identity, status, recover);
    const change = async (method, body) => {
     save.disabled = revoke.disabled = true;
     try { await api('/devices/' + encodeURIComponent(device.id), method, body); deviceNotice(method === 'DELETE' ? 'Buddy removed. Access revoked; its permanent identity is retained.' : 'Device renamed.'); await refreshDevices(true); }
@@ -59,6 +60,7 @@ document.getElementById('device-code-form').onsubmit = async e => {
   if (current !== epoch || !signedIn) return;
   deviceReview = review;
   document.getElementById('device-review-text').textContent = `Authorize “${review.device_name}” (Buddy ID · ${review.device_label}) for project ${username}?`;
+  if(review.recovery)document.getElementById('device-review-text').textContent+=' This replaces the existing credential while keeping the same buddy identity.';
   document.getElementById('device-review-code').textContent = review.user_code;
   document.getElementById('device-review-expiry').textContent = 'Expires ' + new Date(review.expires_at).toLocaleTimeString();
   document.getElementById('device-review').hidden = false;

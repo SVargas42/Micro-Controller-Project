@@ -40,6 +40,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - run: g++ -std=c++17 firmware/tests/device_flow_test.cpp -o /tmp/buddy-flow-test && /tmp/buddy-flow-test
       - uses: arduino/setup-arduino-cli@v2
       - run: |
           bash scripts/ci-check.sh arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
