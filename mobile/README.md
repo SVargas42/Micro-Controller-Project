@@ -28,3 +28,7 @@ The app stores the server/username and expiring session in OS-backed secure stor
 Features: status selection; custom status add/delete; message edit; timer start/pause/resume/stop; device connection indicator; QR scanning; Teams sync enable/disable/disconnect after Microsoft sign-in is completed in the website. Teams sign-in itself intentionally stays in the website. No Microsoft client secret is bundled in the app.
 
 For local HTTP testing use a debug build (`flutter run`) and the laptop's LAN origin, not localhost. On a phone localhost means the phone. Laptop must bind HOST=0.0.0.0; school networks may isolate devices. Use the deployed HTTPS service for cross-network operation.
+
+## Device identities
+
+The signed-in Desk Buddies list shows the last eight characters of each permanent device_uuid, connection/last-seen status, rename and Remove buddy. Removal revokes access but retains the identity record. The app obtains CSRF from login or the restored session and sends it for device management. This list requires the new pairing API; the deployed 2.2.3 site does not include it yet. No firmware device secrets or UUID provisioning are performed by the Android controller. Build/analyze the Android client with Flutter before distribution.

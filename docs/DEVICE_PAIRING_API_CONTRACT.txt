@@ -1,0 +1,189 @@
+﻿DESK BUDDY - ESP32 DEVICE PAIRING / API CONTRACT
+
+Status: Implemented locally; these pairing routes have NOT been deployed to the live site.
+No deployment is performed by creating this file.
+
+Exact ESP32 API contract
+
+All paths are relative to the configured server origin. HTTPS with certificate validation is mandatory; the only HTTP exception is loopback (localhost, 127.0.0.1, [::1]) for local development. Non-loopback HTTP device authorization fails closed. Do not disable TLS validation. No client secret, user password, browser cookie or controller key belongs in this flow. JSON responses and auth/device-state errors are Cache-Control: no-store.
+
+1. POST /api/oauth/device_authorization — unauthenticated public client. Send Content-Type: application/x-www-form-urlencoded (JSON is also accepted):
+
+text
+client_id=desk-buddy-esp32&scope=desk%3Aread&device_uuid=550e8400-e29b-41d4-a716-446655440000&device_name=Door%20Desk%20Buddy
+
+
+device_name is optional (default Desk Buddy); names must be 1–40 characters without control characters. client_id and exact scope are required. Successful HTTP 200 JSON:
+
+json
+{
+  "device_code": "<opaque secret; retain temporarily on device>",
+  "user_code": "ABCD-EFGH",
+  "verification_uri": "https://YOUR_HOST/device",
+  "verification_uri_complete": "https://YOUR_HOST/device?user_code=ABCD-EFGH",
+  "expires_in": 300,
+  "interval": 5
+}
+
+
+device_code is a random 256-bit secret. The user code is eight random characters formatted as two groups. The request expires five minutes after creation, including when approved but not collected. Wait at least interval seconds before the first poll. Show both the plain verification URL and code even if using QR.
+
+2. POST /api/oauth/token — unauthenticated, same content types:
+
+text
+client_id=desk-buddy-esp32&grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code&device_code=<URL-ENCODED-DEVICE-CODE>
+
+
+Success HTTP 200 (this is the approved outcome; there is no separate approved error):
+
+json
+{
+  "access_token": "<unique opaque device credential>",
+  "token_type": "Bearer",
+  "scope": "desk:read",
+  "expires_in": 7776000,
+  "device_id": "<server record UUID>",
+  "device_uuid": "550e8400-e29b-41d4-a716-446655440000"
+}
+
+
+The credential expires after 90 days, is returned only once and has no refresh token. Store it securely on the ESP32; erase the temporary device code after success. If the one-time response is lost, the identity has already been registered; stop and request administrator recovery. Do not mint a replacement UUID. Credential renewal/recovery is not implemented in this version. Never print secrets to serial logs or embed them in firmware source. The server stores only SHA-256 hashes of device tokens, device codes and user codes; credentials do not inherit a browser session.
+
+Token error JSON is { "error": "<code>" } with HTTP 400 unless specified:
+
+| error | Firmware action |
+|---|---|
+| authorization_pending | Keep displaying the code; poll after the current interval. |
+| slow_down | Add at least five seconds permanently to the current interval and use the larger of that result and returned interval (seconds). Wait that interval before every subsequent poll. Each early poll increases the enforced interval by five seconds. |
+| access_denied | Stop polling and show denied. Start a new request only on an intentional retry. |
+| expired_token | Stop polling; discard codes and offer to pair again. |
+| invalid_grant | Unknown or already-collected device code. Stop this grant; pair again. |
+| invalid_client / invalid_scope / unsupported_grant_type / invalid_request | Fix firmware/request configuration; do not loop rapidly. |
+| HTTP 429 slow_down with interval and Retry-After | Wait at least the larger instructed delay and retain normal slow-down backoff. |
+| HTTP 503 temporarily_unavailable (or invalid_request for insecure origin) | Retry transient overload with backoff; verify HTTPS origin and initial site setup. |
+
+On network timeouts, back off exponentially (at least doubling polling delay); do not exceed the grant's original expiration. Respect errors even if the user just approved. Polling limits apply before issuing any credential. A consumed grant cannot issue another token.
+
+3. GET /api/device/state — only the paired device credential:
+
+http
+Authorization: Bearer <access_token>
+
+
+HTTP 200 response example:
+
+json
+{
+  "status": { "id": "focus", "label": "Focus", "color": "#8B5CF6" },
+  "message": "Project meeting",
+  "timerState": "running",
+  "remaining": 1460,
+  "timerDurationSec": 1500,
+  "timerEndsAt": 1796001500,
+  "updatedAt": 1796000000,
+  "serverTime": 1796000040,
+  "timerSessionId": 4
+}
+
+
+status.id may be a custom status ID. message is the same effective display text as website /api/state, including calendar title when applicable. timerState is idle, running, paused or completed. remaining/timerDurationSec are seconds. timerEndsAt is Unix seconds (0 without a running deadline); updatedAt is Unix seconds and serverTime Unix seconds with possible fraction. timerSessionId preserves one-tone-per-focus-session firmware behavior. The device projection excludes credentials, calendar configuration, user information and device-management data.
+
+Poll state about every two seconds, decrement the local countdown between successful responses only when timerState=running, and resynchronize on receipt. State reads are capped at 120/minute/device; a 429 includes Retry-After. Successful reads update that device's last-seen timestamp. On connection failure, show offline and retry with backoff rather than inventing new shared state. HTTP 401 { "error": "invalid_token" } means invalid, expired, revoked or wrong-workspace credential: clear it and report that the registered device needs administrator recovery; do not silently generate a different UUID. It also includes WWW-Authenticate: Bearer .... Other methods on this endpoint return 403 for a valid device token.
+
+A paired token is not accepted by /api/state, heartbeat, status/message/timer writes, account endpoints, calendar configuration or device management (401). It grants only GET /api/device/state. Existing legacy API_KEY/DEVICE_KEY paths remain compatible with existing firmware; new firmware must use pairing rather than those shared keys. Paired-device revocation does not revoke a legacy shared key.
+
+ADDITIONAL REQUEST EXAMPLES AND EXPLICIT HTTP STATUS REFERENCE
+
+This section includes the JSON request alternatives and expanded error tables shown in chat. Together with the contract above, it contains the full firmware-facing information provided there.
+
+1. DEVICE AUTHORIZATION - JSON ALTERNATIVE
+
+POST /api/oauth/device_authorization
+Content-Type: application/json
+No Authorization header is required.
+
+{
+  "client_id": "desk-buddy-esp32",
+  "scope": "desk:read",
+  "device_name": "Door Desk Buddy"
+}
+
+HTTP 200 returns device_code, user_code, verification_uri, verification_uri_complete, expires_in (300 seconds), and interval (initially 5 seconds), as shown above.
+
+Authorization-request errors:
+HTTP 400: {"error":"invalid_scope"}
+HTTP 400: {"error":"invalid_client"}
+HTTP 400: {"error":"invalid_device_name"}
+HTTP 429: {"error":"slow_down","interval":300} with Retry-After.
+HTTP 503: {"error":"temporarily_unavailable"} when initial site setup is missing or pending-request capacity is reached.
+HTTP 503: {"error":"invalid_request"} for a non-loopback HTTP server origin.
+
+Rate-limit interval values depend on the limit encountered; always honor the actual response.
+
+2. TOKEN POLLING - JSON ALTERNATIVE
+
+POST /api/oauth/token
+Content-Type: application/json
+No Authorization header is required.
+
+{
+  "client_id": "desk-buddy-esp32",
+  "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+  "device_code": "<device_code returned by authorization>"
+}
+
+HTTP 200 returns access_token, token_type (Bearer), scope (desk:read), expires_in (7776000 seconds / 90 days), and device_id, as shown above.
+
+Exact polling error examples:
+HTTP 400: {"error":"authorization_pending"}
+  Continue polling after the current interval.
+HTTP 400: {"error":"slow_down","interval":10}
+  Permanently increase the current interval by at least five seconds and use the larger of that result and the returned interval. The numeric value shown is an example.
+HTTP 400: {"error":"access_denied"}
+  Stop polling; show denied.
+HTTP 400: {"error":"expired_token"}
+  Stop polling; discard codes and offer pairing again.
+HTTP 400: {"error":"invalid_grant"}
+  Unknown or already-collected device code. Stop this grant and pair again.
+HTTP 400: {"error":"invalid_client"}
+  Correct the public client ID.
+HTTP 400: {"error":"unsupported_grant_type"}
+  Correct the grant type.
+HTTP 429: {"error":"slow_down","interval":60} with Retry-After.
+  Respect the returned interval and Retry-After; retain polling backoff.
+
+Each early poll increases the enforced interval by five seconds. For example, 5 becomes 10, then 15 if early polling continues. Wait at least the returned interval before the first poll. On network timeouts, back off exponentially (at least doubling the delay) and stop at the original grant expiration.
+
+3. DEVICE STATE - EXPLICIT ERROR REFERENCE
+
+GET /api/device/state
+Authorization: Bearer <access_token>
+
+HTTP 200 returns the state object shown above. Example timestamps and numbers are illustrative; use actual response values.
+
+HTTP 401: {"error":"invalid_token"}
+  Invalid, expired, revoked, or wrong-workspace credential. Clear it and report that the registered device needs administrator recovery; do not silently generate a different UUID.
+  Includes WWW-Authenticate: Bearer ...
+HTTP 403: {"error":"insufficient_scope"}
+  A valid device credential attempted a method other than GET.
+HTTP 429: {"error":"slow_down","interval":60} with Retry-After.
+  Wait at least the instructed delay before retrying.
+
+Poll about every two seconds. Successful reads update last-seen. State reads are capped at 120/minute/device. Decrement the local countdown only while timerState is running and resynchronize after each response. Show offline and back off on connection failures.
+
+All authentication and device-state responses use Cache-Control: no-store. Use HTTPS with certificate validation. The only HTTP exception is loopback for local development. Never store a user's site password, session cookie, client secret, or controller key on the ESP32. Never print device codes or access tokens in logs.
+
+No deployment has been performed. Firmware can be matched to this contract now and tested against the updated server after deployment is separately authorized.
+
+
+PERMANENT DEVICE IDENTITY
+
+Generate device_uuid once per physical buddy and persist it in ESP32 NVS. Preserve it across restarts and firmware updates; restore the assigned UUID after a factory reset rather than silently creating a new identity. This public UUID is separate from device_code/user_code (temporary pairing) and access_token (secret, revocable). A printed label may show the UUID and last eight characters; no secret belongs in its QR. No permanent-QR routing or firmware provisioning implementation is added by this update.
+
+POST /api/oauth/device_authorization requires device_uuid. Missing/malformed UUID: HTTP 400 {"error":"invalid_device_uuid"}. Duplicate UUID: HTTP 409 {"error":"device_uuid_exists"}; applies to an unexpired pending/approved grant or any registered identity, including removed/expired credentials and other workspaces. Do not retry by generating a new UUID. Denied/expired unregistered grants can intentionally retry their same UUID. Normal grant expiry/slow_down behavior is unchanged.
+
+Approval response includes device_uuid and device_label (last eight lowercase UUID characters). Token success includes device_uuid alongside device_id (the existing opaque server record ID). GET /api/devices returns device_uuid and device_label per entry. Approval and website/Android lists display Buddy ID followed by that suffix. Suffixes are visual hints only, may collide, and must not be used for authorization or uniqueness. Full UUID uniqueness is enforced in SQLite. UUID is device-supplied identification, not proof of hardware authenticity; still compare the one-time pairing code before approval.
+
+DELETE /api/devices/:id revokes the credential immediately, marks the buddy removed, and retains its UUID/name/history record. It does not free the UUID for new registration. There is no credential-renewal or owner-transfer workflow yet; recovery after removal, token expiry, lost credentials or factory reset requires a separately implemented administrator recovery flow. The Android app retrieves CSRF through login/session APIs before management writes.
+
+Existing paired records without a UUID receive one stable generated UUID during migration without changing their current credential; reconcile that assigned identity with firmware/printed labels before UUID-aware provisioning. Old uncollected grants without a UUID are denied and must restart with device_uuid. Existing login/status/message/timer behavior and the read-only device state shape remain unchanged.

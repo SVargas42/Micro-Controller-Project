@@ -26,7 +26,9 @@ jobs:
       - run: node mobile/bootstrap.mjs
       - run: dart format lib
         working-directory: mobile
-      - run: bash ../scripts/ci-check.sh flutter analyze lib
+      - run: bash ../scripts/ci-check.sh flutter analyze lib test
+        working-directory: mobile
+      - run: flutter test test
         working-directory: mobile
       - run: bash ../scripts/ci-check.sh flutter build apk --release
         working-directory: mobile

@@ -68,6 +68,136 @@ Never commit .env, data/, secrets.h, credentials, or private account information
 ## Calendar alternative
 Published Outlook ICS feeds can drive scheduled Busy/Free status without Entra. Connect the link privately in the website; see [calendar setup and behavior](docs/CALENDAR.md). Existing Android and ESP32 clients display the shared result. This reflects scheduled availability, not live Teams presence.
 
+## Desk Buddy pairing (local implementation; not deployed)
+
+The site extends **Express 5 / Node.js** with the existing `server.mjs` API, `lib/auth.mjs` shared-project login (scrypt password hash, opaque cookie/native sessions, CSRF), and built-in Node **SQLite** (`data/desk.sqlite`). No replacement login, new framework, or external identity provider is used. Existing `/api/state` behavior and status/message/timer controls are preserved, including calendar event titles as the effective `message`.
+
+### Ownership and browser flow
+
+There is currently **one shared project login and desk workspace per installation**, not separate personal desks. All teammates using that login share its state/devices. An additive migration gives this login a stable random `workspace_id`; existing credentials, sessions and desk data remain valid. First-time replacement-login setup creates a new workspace identity. Device tokens and pending requests from the old identity are rejected. Multiple personal accounts would require a separate state/account architecture change; this feature does not pretend to add them.
+
+1. Connect the Desk Buddy to Wi-Fi with internet access and a trusted HTTPS server origin.
+2. Device starts the grant below with public client ID `desk-buddy-esp32`, scope `desk:read`, required persistent `device_uuid`, and optional human-readable `device_name`.
+3. Device displays the returned **verification_uri and user_code**. It may additionally render `verification_uri_complete` as a QR; never use the secret device_code in a QR or URL.
+4. Person opens `/device`, signs in through the existing website, and selects **Review device**. The complete URI prefills the code but never approves automatically. Compare the code with the device in hand; the device-provided name is unverified.
+5. Review identifies the signed-in project, device name, permanent UUID suffix, exact user code, expiry and read-only data access. Choose **Approve read-only access** or **Deny**.
+6. Device obtains its own credential through polling; the signed-in **Devices** section lists it once the grant is collected. It shows name, Buddy ID (last eight characters of device_uuid), online/last-seen, rename and remove. Removal revokes access and retains the permanent identity record. Online means a successful state read within 15 seconds; the list updates about every five seconds. Revoke takes effect on the next state request without waiting for token expiry.
+
+### Exact ESP32 API contract
+
+All paths are relative to the configured server origin. **HTTPS with certificate validation is mandatory**; the only HTTP exception is loopback (`localhost`, `127.0.0.1`, `[::1]`) for local development. Non-loopback HTTP device authorization fails closed. Do not disable TLS validation. No client secret, user password, browser cookie or controller key belongs in this flow. JSON responses and auth/device-state errors are `Cache-Control: no-store`.
+
+**1. POST `/api/oauth/device_authorization`** — unauthenticated public client. Send `Content-Type: application/x-www-form-urlencoded` (JSON is also accepted):
+
+```text
+client_id=desk-buddy-esp32&scope=desk%3Aread&device_uuid=550e8400-e29b-41d4-a716-446655440000&device_name=Door%20Desk%20Buddy
+```
+
+`device_name` is optional (default `Desk Buddy`); names must be 1–40 characters without control characters. `client_id`, exact scope and `device_uuid` are required. UUIDs use canonical hyphenated form (RFC variant, version 1–8; random v4 recommended), are normalized to lowercase and are not secrets. Successful HTTP 200 JSON:
+
+```json
+{
+  "device_code": "<opaque secret; retain temporarily on device>",
+  "user_code": "ABCD-EFGH",
+  "verification_uri": "https://YOUR_HOST/device",
+  "verification_uri_complete": "https://YOUR_HOST/device?user_code=ABCD-EFGH",
+  "expires_in": 300,
+  "interval": 5
+}
+```
+
+`device_code` is a random 256-bit secret. The user code is eight random characters formatted as two groups. The request expires five minutes after creation, including when approved but not collected. Wait **at least interval seconds before the first poll**. Show both the plain verification URL and code even if using QR.
+
+**2. POST `/api/oauth/token`** — unauthenticated, same content types:
+
+```text
+client_id=desk-buddy-esp32&grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code&device_code=<URL-ENCODED-DEVICE-CODE>
+```
+
+Success HTTP 200 (this is the approved outcome; there is no separate `approved` error):
+
+```json
+{
+  "access_token": "<unique opaque device credential>",
+  "token_type": "Bearer",
+  "scope": "desk:read",
+  "expires_in": 7776000,
+  "device_id": "<server record UUID>",
+  "device_uuid": "550e8400-e29b-41d4-a716-446655440000"
+}
+```
+
+The credential expires after **90 days**, is returned only once and has no refresh token. Store it securely on the ESP32; erase the temporary device code after success. If the one-time response is lost, the identity has already been registered; stop and request administrator recovery. Do not mint a replacement UUID. Credential renewal/recovery is not implemented in this version. Never print secrets to serial logs or embed them in firmware source. The server stores only SHA-256 hashes of device tokens, device codes and user codes; credentials do not inherit a browser session.
+
+Token error JSON is `{ "error": "<code>" }` with HTTP 400 unless specified:
+
+| error | Firmware action |
+|---|---|
+| `authorization_pending` | Keep displaying the code; poll after the current interval. |
+| `slow_down` | Add at least **five seconds permanently** to the current interval and use the larger of that result and returned `interval` (seconds). Wait that interval before every subsequent poll. Each early poll increases the enforced interval by five seconds. |
+| `access_denied` | Stop polling and show denied. Start a new request only on an intentional retry. |
+| `expired_token` | Stop polling; discard codes and offer to pair again. |
+| `invalid_grant` | Unknown or already-collected device code. Stop this grant; pair again. |
+| `invalid_client` / `invalid_scope` / `unsupported_grant_type` / `invalid_request` | Fix firmware/request configuration; do not loop rapidly. |
+| HTTP 429 `slow_down` with `interval` and `Retry-After` | Wait at least the larger instructed delay and retain normal slow-down backoff. |
+| HTTP 503 `temporarily_unavailable` (or `invalid_request` for insecure origin) | Retry transient overload with backoff; verify HTTPS origin and initial site setup. |
+
+On network timeouts, back off exponentially (at least doubling polling delay); do not exceed the grant's original expiration. Respect errors even if the user just approved. Polling limits apply before issuing any credential. A consumed grant cannot issue another token.
+
+**3. GET `/api/device/state`** — only the paired device credential:
+
+```http
+Authorization: Bearer <access_token>
+```
+
+HTTP 200 response example:
+
+```json
+{
+  "status": { "id": "focus", "label": "Focus", "color": "#8B5CF6" },
+  "message": "Project meeting",
+  "timerState": "running",
+  "remaining": 1460,
+  "timerDurationSec": 1500,
+  "timerEndsAt": 1796001500,
+  "updatedAt": 1796000000,
+  "serverTime": 1796000040,
+  "timerSessionId": 4
+}
+```
+
+`status.id` may be a custom status ID. `message` is the same effective display text as website `/api/state`, including calendar title when applicable. `timerState` is `idle`, `running`, `paused` or `completed`. `remaining`/`timerDurationSec` are seconds. `timerEndsAt` is Unix seconds (0 without a running deadline); `updatedAt` is Unix seconds and `serverTime` Unix seconds with possible fraction. `timerSessionId` preserves one-tone-per-focus-session firmware behavior. The device projection excludes credentials, calendar configuration, user information and device-management data.
+
+Poll state about every **two seconds**, decrement the local countdown between successful responses only when `timerState=running`, and resynchronize on receipt. State reads are capped at 120/minute/device; a 429 includes Retry-After. Successful reads update that device's last-seen timestamp. On connection failure, show offline and retry with backoff rather than inventing new shared state. HTTP 401 `{ "error": "invalid_token" }` means invalid, expired, revoked or wrong-workspace credential: clear it and report that the registered device needs administrator recovery; do not silently generate a different UUID. It also includes `WWW-Authenticate: Bearer ...`. Other methods on this endpoint return 403 for a valid device token.
+
+A paired token is **not** accepted by `/api/state`, heartbeat, status/message/timer writes, account endpoints, calendar configuration or device management (401). It grants only `GET /api/device/state`. Existing legacy API_KEY/DEVICE_KEY paths remain compatible with existing firmware; new firmware must use pairing rather than those shared keys. Paired-device revocation does not revoke a legacy shared key.
+
+### Site-only API contract
+
+These use the existing signed-in project session. Every POST/PATCH/DELETE below requires `X-CSRF-Token` from `/api/auth/session`, including when using a native bearer-backed site session. Cross-origin writes are rejected. Do not implement these requests on the ESP32.
+
+| Method and path | Request | Response |
+|---|---|---|
+| `GET /api/devices` | Session required | `{devices:[{id,name,created_at,expires_at,last_seen,revoked_at,online}]}`; no token hashes/secrets |
+| `POST /api/device/verification` | `{user_code:"ABCD-EFGH"}` | `{request_id,approval_token,device_name,device_uuid,device_label,scope,user_code,expires_at}`; an expiring, session-bound review proof, not an approval |
+| `POST /api/device/decision` | `{request_id,approval_token,decision:"approve"}` or `"deny"` | `{ok:true,decision}`; no device credential returned to the browser |
+| `PATCH /api/devices/:id` | `{name:"Door buddy"}` | `{ok:true}` |
+| `DELETE /api/devices/:id` | Empty JSON | `{ok:true}`; idempotent revocation for an owned device |
+
+Management timestamps and review `expires_at` are **Unix milliseconds**; `last_seen`/`revoked_at` can be null. Invalid/expired/wrong-project user codes return 404 `invalid_user_code`; stale/replayed/wrong-session approval proofs return 400 `invalid_request`. Another workspace's device IDs return 404. Bad names return 400 `invalid_device_name`. Auth/CSRF failures use existing 401/403 semantics. Review another code invalidates only the browser's local review; a later server review replaces the previous proof for that request.
+
+### Storage, limits, rollout and verification
+
+- Additive SQLite migration: `login_credentials.workspace_id`, `device_pairings`, `paired_devices`, `device_limits`. Back up the private SQLite database before eventual deployment. Workspace ownership is checked during review, approval, credential exchange, every state read and management; there is no client-supplied account/workspace selector.
+- Pairing codes and session-bound review proofs are short-lived; only hashes persist. Tokens are independent random 256-bit values with exact `desk:read` scope. Do not log request bodies/Authorization headers or raw codes/tokens in app, proxy or firmware diagnostics. The shared project's trusted teammates can manage all its devices.
+- Persistent limits: authorization 10/IP/5min and 200 globally/5min; token polling 300/IP/min and 3000 globally/min plus enforced per-grant interval; verification 10/IP/10min and 20/workspace/10min; decisions 30/workspace/10min; at most 500 live pending requests and 50 active credentials/workspace. Expired rate buckets and requests expired over 24h ago are cleaned during rate checks. No changes to GCP firewall, TLS, or existing login settings are required.
+- The existing `scripts/reset-login.mjs` removes sessions/credentials. Replacement setup generates a new workspace ID, so former paired credentials and pending grants fail. Desk state remains as before. No personal-account registration is added.
+- **Not deployed by this change.** When deployment is authorized: back up SQLite, install with `npm ci`, run `npm test`, restart the existing service so migrations execute, verify HTTPS and perform a real device pairing. Never expose the Node port publicly.
+- **Firmware still requires implementation**: add the unpaired/awaiting-approval/paired state machine, display URL/code (optional QR), form-encode grant requests, implement all polling/error/backoff rules, keep the token/device ID/expiry in protected persistent storage, call `/api/device/state`, and handle revocation/expiry/offline recovery. Never store the user's site password/cookie. Preserve certificate validation and provide a deliberate local “forget/re-pair” action. Current CloudTotem firmware is unchanged and still uses its legacy key.
+- Run `npm test`: regression coverage plus pairing approval/denial/expiry, slow_down/pending, single-use exchange, stored hashes, CSRF/session binding, limits across service instances, immediate revocation, read-only access, last-seen, migration and cross-workspace isolation. Isolation tests use two independent project installations and a deliberately substituted workspace ID because production currently supports a single shared account per installation.
+
+Protocol reference: [RFC 8628](https://www.rfc-editor.org/rfc/rfc8628.html). The public client ID is an identifier, not proof of genuine hardware; the user's physical-code comparison is essential.
+
 ## Custom timers and Pomodoro
 
 Named focus timers support 1–120 minutes. Pomodoro supports focus 1–120 minutes, break 1–60 minutes and 1–12 rounds. Each round includes a break, including the last round. Set focus, break and round values directly in the timer form. Preset controls were removed to keep this workflow simple. The active timer persists on the server and is shared across clients.
@@ -98,3 +228,16 @@ Protected controller APIs (existing session/CSRF rules):
 - Summary includes refreshMinutes and calendars [{id,name,lastSyncAt,error}]. Active calendar automation includes activeEvent {title,startsAt,endsAt,durationSec,remainingSec,busyUntil,calendarName,serverTime}; timestamps here are milliseconds since epoch. activeEvent is null outside a current event or during manual/focus overrides. Existing top-level timer fields and units are unchanged.
 
 The RGB website effect shares a single continuous animation color across elements; polling updates no longer reset it to the fallback. Reduced-motion preferences use a static color. The signed-out page includes a Desk Buddy introduction without changing login requirements.
+
+
+### Permanent device identity
+
+Generate device_uuid once per physical buddy and persist it in ESP32 NVS. Preserve it across restarts and firmware updates; restore the assigned UUID after a factory reset rather than silently creating a new identity. This public UUID is separate from device_code/user_code (temporary pairing) and access_token (secret, revocable). A printed label may show the UUID and last eight characters; no secret belongs in its QR. No permanent-QR routing or firmware provisioning implementation is added by this update.
+
+POST /api/oauth/device_authorization requires device_uuid. Missing/malformed UUID: HTTP 400 {"error":"invalid_device_uuid"}. Duplicate UUID: HTTP 409 {"error":"device_uuid_exists"}; applies to an unexpired pending/approved grant or any registered identity, including removed/expired credentials and other workspaces. Do not retry by generating a new UUID. Denied/expired unregistered grants can intentionally retry their same UUID. Normal grant expiry/slow_down behavior is unchanged.
+
+Approval response includes device_uuid and device_label (last eight lowercase UUID characters). Token success includes device_uuid alongside device_id (the existing opaque server record ID). GET /api/devices returns device_uuid and device_label per entry. Approval and website/Android lists display Buddy ID followed by that suffix. Suffixes are visual hints only, may collide, and must not be used for authorization or uniqueness. Full UUID uniqueness is enforced in SQLite. UUID is device-supplied identification, not proof of hardware authenticity; still compare the one-time pairing code before approval.
+
+DELETE /api/devices/:id revokes the credential immediately, marks the buddy removed, and retains its UUID/name/history record. It does not free the UUID for new registration. There is no credential-renewal or owner-transfer workflow yet; recovery after removal, token expiry, lost credentials or factory reset requires a separately implemented administrator recovery flow. The Android app retrieves CSRF through login/session APIs before management writes.
+
+Existing paired records without a UUID receive one stable generated UUID during migration without changing their current credential; reconcile that assigned identity with firmware/printed labels before UUID-aware provisioning. Old uncollected grants without a UUID are denied and must restart with device_uuid. Existing login/status/message/timer behavior and the read-only device state shape remain unchanged.
