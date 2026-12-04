@@ -7,6 +7,6 @@ else
   cat "$log"
   while IFS= read -r line; do
     printf '::error::%s\n' "$line"
-  done < <(tail -n 45 "$log")
+  done < <(tail -n 20 "$log")
   exit 1
 fi

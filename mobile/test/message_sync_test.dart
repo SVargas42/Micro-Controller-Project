@@ -26,7 +26,8 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: ControllerPage(httpClient: client)));
     for (var i = 0; i < 8; i++) { await tester.pump(const Duration(milliseconds: 100)); }
     final field = find.widgetWithText(TextField, 'Leave a message');
-    await tester.ensureVisible(field);
+    expect(find.text('My Desk Buddies'), findsOneWidget);
+    await tester.scrollUntilVisible(field, 200, scrollable: find.byType(Scrollable).first);
     await tester.enterText(field, 'Working on our project');
     sharedMessage = 'Changed on another laptop';
     await tester.pump(const Duration(seconds: 2)); await tester.pump(const Duration(milliseconds: 100));

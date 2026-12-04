@@ -127,7 +127,7 @@ Success HTTP 200 (this is the approved outcome; there is no separate `approved` 
 }
 ```
 
-The credential expires after **90 days**, is returned only once and has no refresh token. Store it securely on the ESP32; erase the temporary device code after success. If the one-time response is lost, the identity has already been registered; stop and request administrator recovery. Do not mint a replacement UUID. Use the owner-authorized recovery flow below. Never print secrets to serial logs or embed them in firmware source. The server stores only SHA-256 hashes of device tokens, device codes and user codes; credentials do not inherit a browser session.
+The credential expires after **90 days**, is returned only once and has no refresh token. Store it securely on the ESP32; erase the temporary device code after success. If the one-time response is lost, the identity has already been registered; stop and request administrator recovery. Do not mint a replacement UUID. Never print secrets to serial logs or embed them in firmware source. The server stores only SHA-256 hashes of device tokens, device codes and user codes; credentials do not inherit a browser session.
 
 Token error JSON is `{ "error": "<code>" }` with HTTP 400 unless specified:
 
@@ -166,7 +166,7 @@ HTTP 200 response example:
 }
 ```
 
-`status.id` may be a custom status ID. `message` is the same effective display text as website `/api/state`, including calendar title when applicable. `timerState` is `idle`, `running`, `paused` or `completed`. `remaining`/`timerDurationSec` are seconds. `timerEndsAt` is Unix seconds (0 without a running deadline); `updatedAt` is Unix seconds and `serverTime` Unix seconds with possible fraction. `timerSessionId` preserves one-tone-per-focus-session firmware behavior. The device projection excludes credentials, private calendar configuration, user information and device-management data. Display-only event timing, manual message and timer/effect metadata are added in v2.3.1 as described below.
+`status.id` may be a custom status ID. `message` is the same effective display text as website `/api/state`, including calendar title when applicable. `timerState` is `idle`, `running`, `paused` or `completed`. `remaining`/`timerDurationSec` are seconds. `timerEndsAt` is Unix seconds (0 without a running deadline); `updatedAt` is Unix seconds and `serverTime` Unix seconds with possible fraction. `timerSessionId` preserves one-tone-per-focus-session firmware behavior. The device projection excludes credentials, private calendar configuration, user information and device-management data.
 
 Poll state about every **two seconds**, decrement the local countdown between successful responses only when `timerState=running`, and resynchronize on receipt. State reads are capped at 120/minute/device; a 429 includes Retry-After. Successful reads update that device's last-seen timestamp. On connection failure, show offline and retry with backoff rather than inventing new shared state. HTTP 401 `{ "error": "invalid_token" }` means invalid, expired, revoked or wrong-workspace credential: clear it and report that the registered device needs administrator recovery; do not silently generate a different UUID. It also includes `WWW-Authenticate: Bearer ...`. Other methods on this endpoint return 403 for a valid device token.
 
