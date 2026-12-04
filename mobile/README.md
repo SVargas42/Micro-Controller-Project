@@ -36,3 +36,11 @@ The signed-in Desk Buddies list shows the last eight characters of each permanen
 ## Android 2.4 update
 
 Includes named Focus/Pomodoro timers, multiple Outlook calendars and refresh options, active event details, protected message drafts, smooth RGB preview, password visibility, and clearer Desk Buddy navigation. Teams controls have been removed. The existing HTTPS login/session and device endpoints are retained; no ESP32 flash or credential replacement is required. Download the smart-desk-android artifact from a successful Project checks run and install the APK on the demo phone.
+
+### Install the updated Android build
+
+1. Open the successful Project checks run on GitHub. Under Artifacts, download smart-desk-android (GitHub sign-in may be required).
+2. Extract app-release.apk, transfer it to the phone, and open it to install. Allow installation from the file/browser app if Android requests it.
+3. Open Desk Buddy, use https://deskbuddies.duckdns.org, and sign in with the existing project login. Check a message, a named timer, and calendar controls with the website/display.
+
+These are development builds. If Android refuses to update an older APK because its signing key differs, uninstall the older app first, then install the new APK and sign in again. This removes only the phone’s saved session/preferences; shared server state remains. Stable production signing is not configured by this update.
