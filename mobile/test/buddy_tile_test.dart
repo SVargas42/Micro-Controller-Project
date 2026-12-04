@@ -45,7 +45,7 @@ void main() {
       (tester) async {
     var recovered = false;
     await tester.pumpWidget(MaterialApp(
-        home: Scaffold(body: BuddyTile(buddy: buddy(removed: true),onRecover:()=>recovered=true))));
+        home: Scaffold(body: BuddyTile(buddy: buddy(removed: true)))));
     expect(find.text('Buddy ID · 55440000'), findsOneWidget);
     expect(find.text('Removed · access revoked'), findsOneWidget);
     expect(find.text('Rename buddy'), findsNothing);

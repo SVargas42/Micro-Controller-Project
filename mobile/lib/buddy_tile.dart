@@ -8,7 +8,7 @@ String buddyUuidSuffix(Map<String, dynamic> buddy) {
 }
 
 class BuddyTile extends StatelessWidget {
-  const BuddyTile({super.key, required this.buddy, this.onRename, this.onRemove, this.onRecover});
+  const BuddyTile({super.key, required this.buddy, this.onRename, this.onRemove});
 
   final Map<String, dynamic> buddy;
   final VoidCallback? onRename;
@@ -41,10 +41,6 @@ class BuddyTile extends StatelessWidget {
           Text(seen == null
               ? 'Not seen yet'
               : 'Last seen ${DateTime.fromMillisecondsSinceEpoch(seen.toInt()).toLocal()}'),
-          TextButton.icon(
-              onPressed: onRecover,
-              icon: const Icon(Icons.refresh),
-              label: const Text('Allow re-pairing')),
           if (!removed)
             Wrap(
               spacing: 8,

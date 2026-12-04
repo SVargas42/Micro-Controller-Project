@@ -7,48 +7,6 @@ import {Login} from './lib/auth.mjs';
 import {Store} from './lib/store.mjs';
 const client = {device_uuid:randomUUID(),client_id:DEVICE_CLIENT_ID,scope:'desk:read',device_name:'Desk Buddy by the door'};
 
-test('owner-authorized recovery rotates the token on the same immutable identity and requires CSRF',async()=>{
- const f=await fixture();try{
-  const original=await f.paired(),uuid=original.device_uuid,id=original.device_id;
-  assert.equal((await f.request('/api/devices/'+id+'/recovery','POST',{})).status,401);
-  assert.equal((await f.site('/api/devices/'+id+'/recovery','POST',{}, {'X-CSRF-Token':''})).status,403);
-  assert.equal((await f.request('/api/devices/'+id+'/recovery','POST',{}, {Authorization:'Bearer '+original.access_token})).status,401);
-  const attempt=()=>f.request('/api/oauth/device_authorization','POST',{...client,device_uuid:uuid,recovery:true});
-  assert.equal((await attempt()).status,409);
-  const armed=await f.site('/api/devices/'+id+'/recovery','POST',{});assert.equal(armed.status,200);assert.equal((await armed.json()).recovery_expires_at,f.clock()+300000);
-  assert.ok(f.devices.credential(original.access_token));
-  assert.equal((await f.request('/api/oauth/device_authorization','POST',{...client,device_uuid:uuid})).status,409);
-  const p=await f.start({device_uuid:uuid,recovery:true}),v=await f.review(p);assert.equal(v.recovery,true);await f.decide(v);f.advance(5000);
-  const replacement=await(await f.poll(p)).json();assert.equal(replacement.device_id,id);assert.equal(replacement.device_uuid,uuid);assert.notEqual(replacement.access_token,original.access_token);
-  assert.equal(f.devices.credential(original.access_token),null);assert.ok(f.devices.credential(replacement.access_token));
-  const list=f.devices.list(f.login.workspace());assert.equal(list.length,1);assert.equal(list[0].recovery_until,null);
- }finally{await f.close();}
-});
-
-test('removed identity can recover, but expiry, another workspace and a later removal prevent recovery',async()=>{
- const f=await fixture();try{
-  const original=await f.paired(),uuid=original.device_uuid,id=original.device_id;
-  await f.site('/api/devices/'+id,'DELETE',{});await f.site('/api/devices/'+id+'/recovery','POST',{});
-  const p=await f.start({device_uuid:uuid,recovery:true});await f.decide(await f.review(p));
-  await f.site('/api/devices/'+id,'DELETE',{});f.advance(5000);assert.equal((await(await f.poll(p)).json()).error,'access_denied');
-  await f.site('/api/devices/'+id+'/recovery','POST',{});const expired=await f.start({device_uuid:uuid,recovery:true});await f.decide(await f.review(expired));f.advance(300000);assert.equal((await(await f.poll(expired)).json()).error,'expired_token');
-  const owner=f.login.workspace();f.store.db.prepare('UPDATE login_credentials SET workspace_id=?').run(randomUUID());
-  assert.equal((await f.site('/api/devices/'+id+'/recovery','POST',{})).status,404);assert.equal((await f.request('/api/oauth/device_authorization','POST',{...client,device_uuid:uuid,recovery:true})).status,409);
-  f.store.db.prepare('UPDATE login_credentials SET workspace_id=?').run(owner);await f.site('/api/devices/'+id+'/recovery','POST',{});
-  const good=await f.start({device_uuid:uuid,recovery:true});await f.decide(await f.review(good));f.advance(5000);const r=await(await f.poll(good)).json();assert.equal(r.device_id,id);assert.equal(f.devices.list(owner).length,1);assert.ok(f.devices.credential(r.access_token));
- }finally{await f.close();}
-});
-
-test('device projection includes display timing/effects while excluding private calendar configuration',async()=>{
- const f=await fixture();try{
-  const token=await f.paired();const event={title:'Class',startsAt:f.clock()-1000,endsAt:f.clock()+60000,durationSec:61,remainingSec:60,busyUntil:f.clock()+60000,calendarName:'School',serverTime:f.clock()};
-  f.calendar.activeEvent=()=>event;f.calendar.activeTitle=()=>event.title;
-  const custom=f.store.add('Creative','#A78BFA','rainbow');f.store.status(custom.id);f.store.message('Leave a note');
-  const s=await(await f.request('/api/device/state','GET',undefined,{Authorization:'Bearer '+token.access_token})).json();
-  assert.equal(s.status.colorEffect,'rainbow');assert.equal(s.manualMessage,'Leave a note');assert.deepEqual(s.calendarEvent,event);assert.equal(s.message,'Class');assert.equal(s.calendar,undefined);assert.ok(!JSON.stringify(s).includes('token_hash'));
- }finally{await f.close();}
-});
-
 test('permanent UUID is required, normalized, unique across grants and retained after rename/removal/restart',async()=>{
  const f=await fixture();try{
   for(const device_uuid of [undefined,null,'','not-a-uuid','00000000-0000-0000-0000-000000000000']){
@@ -145,7 +103,7 @@ test('paired tokens read only the consistent device projection; last seen, renam
  const token=await f.paired(),headers={Authorization:'Bearer '+token.access_token};
  let list=await(await f.site('/api/devices')).json();assert.equal(list.devices[0].online,false);
  const state=await f.request('/api/device/state','GET',undefined,headers);assert.equal(state.status,200);assert.equal(state.headers.get('cache-control'),'no-store');const s=await state.json(),web=await(await f.site('/api/state')).json();
- for(const field of ['message','timerState','remaining','timerDurationSec','timerEndsAt','updatedAt'])assert.deepEqual(s[field],web[field]);for(const field of ['id','label','color'])assert.equal(s.status[field],web.status[field]);assert.equal(s.calendar,undefined);assert.equal(s.manualMessage,web.manualMessage);assert.deepEqual(s.calendarEvent,web.calendar.activeEvent);assert.equal(s.timerLabel,web.timerLabel);assert.deepEqual(s.timerPlan,web.timerPlan);
+ for(const field of ['message','timerState','remaining','timerDurationSec','timerEndsAt','updatedAt'])assert.deepEqual(s[field],web[field]);for(const field of ['id','label','color'])assert.equal(s.status[field],web.status[field]);assert.equal(s.calendar,undefined);assert.equal(s.manualMessage,undefined);
  list=await(await f.site('/api/devices')).json();assert.equal(list.devices[0].online,true);assert.equal(list.devices[0].last_seen,f.clock());assert.equal((await(await f.site('/api/state')).json()).device.connected,true);f.advance(15000);assert.equal((await(await f.site('/api/devices')).json()).devices[0].online,false);
  for(const [path,method,body] of [['/api/state','GET'],['/api/state/status','PUT',{statusId:'free'}],['/api/state/message','PUT',{message:'bad'}],['/api/timer/start','POST',{seconds:5}],['/api/devices','GET'],['/api/auth/session','GET'],['/api/device/verification','POST',{user_code:'AAAA-AAAA'}],['/api/device/heartbeat','POST',{}],['/api/calendar','DELETE'],['/api/devices/'+token.device_id,'DELETE']])assert.equal((await f.request(path,method,body,headers)).status,401,path);
  assert.equal((await f.request('/api/device/state','POST',{},headers)).status,403);assert.equal((await f.request('/api/device/state','GET',undefined,{Authorization:'Bearer legacy-read-only'})).status,401);
