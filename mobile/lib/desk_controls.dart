@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 typedef DeskWrite = Future<bool> Function(String path,
     {String method, Map<String, dynamic>? body});
@@ -182,6 +183,37 @@ class _StatusComposerState extends State<StatusComposer> {
   final name = TextEditingController(), hex = TextEditingController(text: '#F59E0B');
   final palette = ['#F59E0B', '#38BDF8', '#A78BFA', '#34D399', '#FB7185', '#94A3B8'];
   bool rgb = false;
+  final storage = const FlutterSecureStorage();
+  @override
+  void initState() { super.initState(); loadPalette(); }
+  Future<void> loadPalette() async {
+    try {
+      final saved = await storage.read(key: 'status-palette');
+      final values = saved?.split(',');
+      if (mounted && values != null && values.length == 6 && values.every((c) => RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(c))) {
+        setState(() { palette.setAll(0, values); });
+      }
+    } catch (_) { /* Color preferences are optional; keep the defaults. */ }
+  }
+  Future<void> editPalette() async {
+    final editor = TextEditingController(text: palette.first);
+    var slot = 0;
+    final result = await showDialog<String>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (context, update) => AlertDialog(
+      title: const Text('Edit suggested color'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        DropdownButton<int>(value: slot, isExpanded: true, items: List.generate(6, (i) => DropdownMenuItem(value: i, child: Text('Preset ${i + 1} · ${palette[i]}'))), onChanged: (value) => update(() { slot = value!; editor.text = palette[slot]; })),
+        TextField(controller: editor, decoration: const InputDecoration(labelText: 'Color (#RRGGBB)')),
+      ]), actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')), FilledButton(onPressed: () {
+        if (RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(editor.text.trim())) Navigator.pop(dialogContext, editor.text.trim().toUpperCase());
+        else ScaffoldMessenger.of(dialogContext).showSnackBar(const SnackBar(content: Text('Enter a valid color such as #38BDF8.')));
+      }, child: const Text('Apply'))],
+    )));
+    editor.dispose();
+    if (result == null || !mounted) return;
+    setState(() => palette[slot] = result);
+    try { await storage.write(key: 'status-palette', value: palette.join(',')); }
+    catch (_) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Color updated for this session; preferences could not be saved.'))); }
+  }
   @override
   void dispose() { name.dispose(); hex.dispose(); super.dispose(); }
   @override
@@ -191,7 +223,7 @@ class _StatusComposerState extends State<StatusComposer> {
       Tooltip(message: 'Solid color', child: ChoiceChip(label: const Text('Solid'), avatar: CircleAvatar(backgroundColor: deskColor(hex.text)), selected: !rgb, onSelected: (_) => setState(() => rgb = false))),
       const SizedBox(width: 12), Tooltip(message: 'RGB', child: ChoiceChip(label: const Text('RGB'), avatar: Container(width: 20, height: 20, decoration: const BoxDecoration(shape: BoxShape.circle, gradient: SweepGradient(colors: [Colors.red, Colors.yellow, Colors.green, Colors.blue, Colors.purple, Colors.red]))), selected: rgb, onSelected: (_) => setState(() => rgb = true))),
     ]),
-    const SizedBox(height: 12), const Align(alignment: Alignment.centerLeft, child: Text('Suggested colors')),
+    const SizedBox(height: 12), Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text('Suggested colors'), TextButton(onPressed: editPalette, child: const Text('Edit palette'))]),
     Wrap(spacing: 8, children: [for (final value in palette) IconButton(tooltip: value, onPressed: () => setState(() { hex.text = value; rgb = false; }), icon: Icon(Icons.circle, color: deskColor(value)))]),
     TextField(controller: hex, decoration: const InputDecoration(labelText: 'Solid color (#RRGGBB)'), onChanged: (_) => setState(() {})),
     FilledButton(onPressed: () async {

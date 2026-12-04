@@ -28,7 +28,7 @@ jobs:
         working-directory: mobile
       - run: bash ../scripts/ci-check.sh flutter analyze lib test
         working-directory: mobile
-      - run: flutter test test
+      - run: bash ../scripts/ci-check.sh flutter test test --reporter expanded
         working-directory: mobile
       - run: bash ../scripts/ci-check.sh flutter build apk --release
         working-directory: mobile
