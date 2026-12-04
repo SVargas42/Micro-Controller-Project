@@ -26,7 +26,7 @@ void main() {
 
   testWidgets('reduced motion skips the page fade', (tester) async {
     const child = Text('Desk content');
-    await tester.pumpWidget(MaterialApp(home: MediaQuery(
+    await tester.pumpWidget(Directionality(textDirection: TextDirection.ltr, child: MediaQuery(
       data: const MediaQueryData(disableAnimations: true),
       child: Builder(builder: (context) => const DeskPageFade().buildTransitions<void>(
         MaterialPageRoute<void>(builder: (_) => child), context,
