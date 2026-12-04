@@ -13,7 +13,6 @@ class BuddyTile extends StatelessWidget {
   final Map<String, dynamic> buddy;
   final VoidCallback? onRename;
   final VoidCallback? onRemove;
-  final VoidCallback? onRecover;
 
   @override
   Widget build(BuildContext context) {
