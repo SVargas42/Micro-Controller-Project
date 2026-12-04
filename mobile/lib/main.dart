@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'buddy_tile.dart';
 import 'desk_controls.dart';
+import 'page_fade.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
@@ -11,7 +12,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 void main() { WidgetsFlutterBinding.ensureInitialized(); runApp(const DeskApp()); }
 class DeskApp extends StatelessWidget {
  const DeskApp({super.key});
- @override Widget build(BuildContext context) => MaterialApp(title:'Desk Buddy',debugShowCheckedModeBanner:false,theme:ThemeData(brightness:Brightness.dark,colorSchemeSeed:const Color(0xFFB7F66B),scaffoldBackgroundColor:const Color(0xFF0C141C),useMaterial3:true),home:const ControllerPage());
+ @override Widget build(BuildContext context) => MaterialApp(title:'Desk Buddy',debugShowCheckedModeBanner:false,theme:ThemeData(brightness:Brightness.dark,colorSchemeSeed:const Color(0xFFB7F66B),scaffoldBackgroundColor:const Color(0xFF0C141C),useMaterial3:true,pageTransitionsTheme:const PageTransitionsTheme(builders:{TargetPlatform.android:DeskPageFade(),TargetPlatform.iOS:DeskPageFade()})),home:const ControllerPage());
 }
 class ControllerPage extends StatefulWidget {
  const ControllerPage({super.key, this.httpClient});

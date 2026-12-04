@@ -109,13 +109,13 @@ body:not(.pairing-page) #devices-section{display:none}.pair-entry{display:block;
 
 /* Keep the sign-in form from flashing while an existing session is restored. */
 #page-loading{display:none;min-height:360px;align-items:center;justify-content:center;gap:12px;color:#aebdcb}
-.page-loading #page-loading{display:flex}.page-loading #login-layout,.page-loading #dashboard{display:none!important}
+.page-loading #page-loading{display:flex}.page-loading .intro{visibility:hidden}.page-loading #login-layout,.page-loading #dashboard{display:none!important}
 .loading-dot{width:8px;height:8px;border-radius:50%;background:#b7f66b;animation:loading-pulse 1.2s ease-in-out infinite}
 @keyframes loading-pulse{50%{opacity:.35}}
 @keyframes desk-arrive{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
-html:not(.page-loading) #dashboard:not([hidden]),html:not(.page-loading) #login-layout:not([hidden]){animation:desk-arrive 200ms ease-out both}
+html:not(.page-loading) main{animation:desk-arrive 200ms ease-out both}
 @view-transition{navigation:auto}
 ::view-transition-old(root){animation:desk-fade-out 120ms ease-out both}
 ::view-transition-new(root){animation:desk-fade-in 180ms ease-out both}
 @keyframes desk-fade-out{to{opacity:0}}@keyframes desk-fade-in{from{opacity:0}}
-@media(prefers-reduced-motion:reduce){.loading-dot,html:not(.page-loading) #dashboard:not([hidden]),html:not(.page-loading) #login-layout:not([hidden]){animation:none}::view-transition-old(root),::view-transition-new(root){animation:none}}
+@media(prefers-reduced-motion:reduce){.loading-dot,html:not(.page-loading) main{animation:none}::view-transition-old(root),::view-transition-new(root){animation:none}}
